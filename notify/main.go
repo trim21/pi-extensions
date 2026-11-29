@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,6 +51,7 @@ func main() {
 func run() error {
 	baseURL := flag.String("url", "", "gotify base URL, for example https://gotify.example.com")
 	token := flag.String("token", "", "gotify application token")
+	appID := flag.Int64("appid", 0, "gotify application id, required when -token is a client token")
 	noProxy := flag.Bool("no-proxy", false, "ignore HTTP_PROXY, HTTPS_PROXY and NO_PROXY")
 	flag.Parse()
 
@@ -59,6 +61,9 @@ func run() error {
 	}
 	if strings.TrimSpace(*token) == "" {
 		return errors.New("-token is required")
+	}
+	if *appID < 0 {
+		return fmt.Errorf("invalid -appid %d: must not be negative", *appID)
 	}
 
 	payload := readPayload()
@@ -78,7 +83,7 @@ func run() error {
 	body := notificationBody(payload.Event, cwd)
 
 	client := newClient(*noProxy)
-	if err := postGotify(client, endpoint, *token, title, body); err != nil {
+	if err := postGotify(client, endpoint, *token, *appID, title, body); err != nil {
 		return err
 	}
 
@@ -191,8 +196,11 @@ func scanSessionCwd(path string) (string, error) {
 	return cwd, nil
 }
 
-func postGotify(client *http.Client, endpoint, token, title, message string) error {
+func postGotify(client *http.Client, endpoint, token string, appID int64, title, message string) error {
 	form := url.Values{"title": {title}, "message": {message}}
+	if appID > 0 {
+		form.Set("appid", strconv.FormatInt(appID, 10))
+	}
 
 	request, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {

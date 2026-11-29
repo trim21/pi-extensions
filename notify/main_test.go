@@ -190,7 +190,7 @@ func TestNewClientNoProxyBypassesEnvProxies(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if err := postGotify(newClient(true), server.URL+"/message", "secret", "title", "message"); err != nil {
+	if err := postGotify(newClient(true), server.URL+"/message", "secret", 0, "title", "message"); err != nil {
 		t.Fatalf("postGotify with the no-proxy client: %v", err)
 	}
 }
@@ -199,6 +199,7 @@ func TestPostGotify(t *testing.T) {
 	var (
 		gotPath  string
 		gotToken string
+		gotAppID string
 		gotTitle string
 		gotBody  string
 	)
@@ -209,6 +210,7 @@ func TestPostGotify(t *testing.T) {
 		}
 		gotPath = r.URL.Path
 		gotToken = r.Header.Get("X-Gotify-Key")
+		gotAppID = r.PostForm.Get("appid")
 		gotTitle = r.PostForm.Get("title")
 		gotBody = r.PostForm.Get("message")
 		w.WriteHeader(http.StatusOK)
@@ -216,7 +218,7 @@ func TestPostGotify(t *testing.T) {
 	defer server.Close()
 
 	client := &http.Client{Timeout: requestTimeout}
-	if err := postGotify(client, server.URL+"/message", "secret", "my session", "input_request · demo"); err != nil {
+	if err := postGotify(client, server.URL+"/message", "secret", 0, "my session", "input_request · demo"); err != nil {
 		t.Fatalf("postGotify: %v", err)
 	}
 
@@ -226,11 +228,43 @@ func TestPostGotify(t *testing.T) {
 	if gotToken != "secret" {
 		t.Errorf("token = %q, want %q", gotToken, "secret")
 	}
+	if gotAppID != "" {
+		t.Errorf("appid = %q, want it to be omitted without -appid", gotAppID)
+	}
 	if gotTitle != "my session" {
 		t.Errorf("title = %q, want %q", gotTitle, "my session")
 	}
 	if gotBody != "input_request · demo" {
 		t.Errorf("message = %q, want %q", gotBody, "input_request · demo")
+	}
+}
+
+func TestPostGotifySendsAppID(t *testing.T) {
+	var (
+		gotToken string
+		gotAppID string
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("ParseForm: %v", err)
+		}
+		gotToken = r.Header.Get("X-Gotify-Key")
+		gotAppID = r.PostForm.Get("appid")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := &http.Client{Timeout: requestTimeout}
+	if err := postGotify(client, server.URL+"/message", "client-secret", 42, "title", "message"); err != nil {
+		t.Fatalf("postGotify: %v", err)
+	}
+
+	if gotToken != "client-secret" {
+		t.Errorf("token = %q, want %q", gotToken, "client-secret")
+	}
+	if gotAppID != "42" {
+		t.Errorf("appid = %q, want %q", gotAppID, "42")
 	}
 }
 
@@ -242,7 +276,7 @@ func TestPostGotifyReportsStatusError(t *testing.T) {
 	defer server.Close()
 
 	client := &http.Client{Timeout: requestTimeout}
-	err := postGotify(client, server.URL+"/message", "secret", "title", "message")
+	err := postGotify(client, server.URL+"/message", "secret", 0, "title", "message")
 	if err == nil {
 		t.Fatal("postGotify succeeded, want error")
 	}
@@ -265,7 +299,7 @@ func TestPostGotifyReportsTimeout(t *testing.T) {
 	defer server.Close()
 
 	client := &http.Client{Timeout: 50 * time.Millisecond}
-	err := postGotify(client, server.URL+"/message", "secret", "title", "message")
+	err := postGotify(client, server.URL+"/message", "secret", 0, "title", "message")
 	if err == nil {
 		t.Fatal("postGotify succeeded, want timeout error")
 	}
