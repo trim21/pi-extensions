@@ -199,9 +199,7 @@ func postGotify(client *http.Client, endpoint, token, title, message string) err
 		return fmt.Errorf("build gotify request for %s: %w", endpoint, err)
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	// The token goes in the query string, so keep it out of every error message
-	// by only ever reporting the endpoint.
-	request.URL.RawQuery = url.Values{"token": {token}}.Encode()
+	request.Header.Set("X-Gotify-Key", token)
 
 	response, err := client.Do(request)
 	if err != nil {

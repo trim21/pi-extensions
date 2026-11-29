@@ -208,7 +208,7 @@ func TestPostGotify(t *testing.T) {
 			t.Errorf("ParseForm: %v", err)
 		}
 		gotPath = r.URL.Path
-		gotToken = r.URL.Query().Get("token")
+		gotToken = r.Header.Get("X-Gotify-Key")
 		gotTitle = r.PostForm.Get("title")
 		gotBody = r.PostForm.Get("message")
 		w.WriteHeader(http.StatusOK)
