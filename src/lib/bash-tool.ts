@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import type { TruncationResult } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 
-export const BASH_DEFAULT_TIMEOUT_MS = 120_000;
+export const BASH_DEFAULT_TIMEOUT_MS = 10_000;
 export const BASH_MAX_TIMEOUT_MS = 7_200_000;
 
 /** 工具追加的状态行（超时、用户取消）统一包成系统提醒，避免被当成命令输出。 */
