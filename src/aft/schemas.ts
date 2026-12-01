@@ -2,13 +2,14 @@
  * AFT 感知工具的结构化结果 schema。
  *
  * 载荷就是引擎自己的响应字段（去掉 envelope 的 request id），外加一个 `text`——我们自己
- * 渲染（或引擎渲染）的文本，与工具输出一致。字段名与类型来自引擎源码（`v0.64.0` 的
- * serde 结构体与 golden 响应），不是从旧抓包里推断的：
+ * 渲染（或引擎渲染）的文本，与工具输出一致。字段名与类型来自引擎源码（与已安装
+ * `@cortexkit/aft-bridge` 同版本的 `v0.68.1` tag 的 serde 结构体与 golden 响应），
+ * 不是从旧抓包里推断的：
  *
- * - `crates/aft/src/protocol.rs`：`tool_call` 信封（`id` / `success` / `code` / `message`）；
+ * - `crates/aft-base/src/protocol.rs`：`tool_call` 信封（`id` / `success` / `code` / `message`）；
  * - `crates/aft/src/commands/`：`outline.rs`（四种请求模式各一组字段）、`zoom.rs`、
- *   `semantic_search/mod.rs`、`callgraph_store_adapter.rs`（6 个 op）；
- * - `crates/aft/src/list_envelope.rs`：截断/分页信封 `*_list_envelope`。
+ *   `semantic_search/mod.rs`；`crates/aft/src/data_layer/callgraph_store_adapter.rs`（6 个 op）；
+ * - `crates/aft-base/src/list_envelope.rs`：截断/分页信封 `*_list_envelope`。
  *
  * 两条刻意的宽松：
  *
@@ -28,6 +29,22 @@ import { z } from "zod";
 
 // ── tool_call 信封（四个工具共用） ──────────────────────────────────────────
 
+/**
+ * 一条 gap。outline / callgraph 用的是 `kind` / `reason` / `files`；
+ * zoom 的 gap 是错误响应本体的副本（`code` / `message` / `path` / `complete`）。
+ */
+const gapEntrySchema = z.object({
+  kind: z.string().optional(),
+  reason: z.string().optional(),
+  path: z.string().optional(),
+  files: z.array(z.string()).optional(),
+  code: z.string().optional(),
+  message: z.string().optional(),
+  complete: z.boolean().optional(),
+});
+
+const gapsSchema = z.array(gapEntrySchema).optional().describe("结果不完整的原因");
+
 /** `id` 是传输层的事不进载荷；其余字段原样保留。 */
 const envelope = {
   text: z.string().describe("引擎渲染的文本，与工具输出一致"),
@@ -37,17 +54,7 @@ const envelope = {
   message: z.string().optional().describe("引擎失败时的说明文本"),
   /** watcher / 索引有未落地的变更时为 false。 */
   complete: z.boolean().optional().describe("引擎是否确定给全了结果"),
-  gaps: z
-    .array(
-      z.object({
-        kind: z.string().optional(),
-        reason: z.string().optional(),
-        path: z.string().optional(),
-        files: z.array(z.string()).optional(),
-      }),
-    )
-    .optional()
-    .describe("结果不完整的原因"),
+  gaps: gapsSchema,
 };
 
 /** 引擎的 `ListEnvelope`：截断了多少、为什么、怎么收窄（各工具的 `*_list_envelope`）。 */
@@ -170,12 +177,22 @@ const zoomTargetResponseSchema = z.object({
     .optional(),
   /** 该 target 读进来的文件（canonical 路径）。 */
   content_files: z.array(z.string()).optional(),
+  /** URL 内容被输出预算截断，或下载的只是前缀。 */
+  complete: z.boolean().optional(),
+  /** 该 target 触到语法/解析 gap（错误响应本体的副本）。 */
+  gaps: gapsSchema,
   /** `callgraph: true` 且调用图索引未就绪。 */
   callgraph: z
     .object({
       status: z.string().optional().describe("unavailable"),
       code: z.string().optional(),
-      index: z.string().optional(),
+      /** 索引状态（`consumer_json`）：`{status, reason}`。 */
+      index: z
+        .object({
+          status: z.string().optional(),
+          reason: z.string().nullish(),
+        })
+        .optional(),
     })
     .optional(),
   /** 符号歧义时的候选列表。 */
@@ -186,7 +203,8 @@ const zoomTargetResponseSchema = z.object({
         qualified_name: z.string().optional(),
         kind: z.string().optional(),
         range: rangeSchema.optional(),
-        signature: z.string().optional(),
+        /** 符号没有签名时为 null。 */
+        signature: z.string().nullish(),
       }),
     )
     .optional(),
@@ -212,6 +230,8 @@ export const aftZoomStructuredSchema = z.object({
     .describe("每个符号一个条目，条目内是完整的单 target 信封"),
   /** 全部 target 读进来的文件（canonical 路径）。 */
   content_files: z.array(z.string()).optional(),
+  /** URL 内容超过输出预算时，引擎在顶层再放一份截断后的文本。 */
+  content: z.string().optional(),
 });
 
 // ── aft_callgraph ───────────────────────────────────────────────────────────

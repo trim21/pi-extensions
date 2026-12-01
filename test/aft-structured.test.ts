@@ -131,6 +131,91 @@ describe("aft_zoom 结构化结果", () => {
     expect(entry.annotations).toEqual({ calls_out: [], called_by: [] });
     expect(value.content_files).toEqual(["/tmp/a.ts"]);
   });
+
+  it("callgraph 未就绪时的 index 对象、per-target gap 与顶层 content 原样进载荷", async () => {
+    const response = {
+      success: true,
+      text: "greet",
+      complete: false,
+      content: "capped",
+      gaps: [
+        { code: "grammar_unavailable", message: "no grammar", path: "/tmp/a.ts", complete: false },
+      ],
+      targets: [
+        {
+          targetLabel: "/tmp/a.ts",
+          name: "greet",
+          response: {
+            name: "greet",
+            kind: "function",
+            complete: false,
+            callgraph: {
+              status: "unavailable",
+              code: "callgraph_building",
+              index: { status: "building", reason: null },
+            },
+            gaps: [{ code: "grammar_unavailable", message: "no grammar", path: "/tmp/a.ts" }],
+          },
+        },
+      ],
+    };
+    mockCallAftTool.mockResolvedValue({ text: "greet", response });
+
+    const { value } = await run(registerZoomTool, "aft_zoom", {
+      path: "/tmp/a.ts",
+      symbols: "greet",
+      callgraph: true,
+    });
+
+    const entry = (value.targets as { response: Record<string, unknown> }[])[0]?.response ?? {};
+    expect(entry.callgraph).toEqual({
+      status: "unavailable",
+      code: "callgraph_building",
+      index: { status: "building", reason: null },
+    });
+    expect(entry.gaps).toEqual([
+      { code: "grammar_unavailable", message: "no grammar", path: "/tmp/a.ts" },
+    ]);
+    expect(value.gaps).toEqual(response.gaps);
+    expect(value.content).toBe("capped");
+  });
+
+  it("歧义候选的 null signature 原样进载荷", async () => {
+    const response = {
+      success: true,
+      text: "ambiguous",
+      targets: [
+        {
+          targetLabel: "/tmp/a.ts",
+          name: "greet",
+          response: {
+            name: "greet",
+            kind: "ambiguous_symbol",
+            candidates: [
+              {
+                name: "greet",
+                qualified_name: "A.greet",
+                kind: "method",
+                range: { start_line: 1, start_col: 1, end_line: 2, end_col: 2 },
+                signature: null,
+              },
+            ],
+          },
+        },
+      ],
+    };
+    mockCallAftTool.mockResolvedValue({ text: "ambiguous", response });
+
+    const { value } = await run(registerZoomTool, "aft_zoom", {
+      path: "/tmp/a.ts",
+      symbols: "greet",
+    });
+
+    const targets = value.targets as {
+      response: { candidates: { signature: unknown }[] };
+    }[];
+    expect(targets[0]?.response.candidates[0]?.signature).toBeNull();
+  });
 });
 
 describe("aft_callgraph 结构化结果", () => {

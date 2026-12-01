@@ -110,6 +110,45 @@ jobs:
           fail_ci_if_error: true
           use_oidc: true
 
+  # 真实 AFT 二进制 + 真实仓库的响应 schema 契约测试。独立 job：普通 test 矩阵
+  # 不需要跑 AFT 索引构建，本地也不设置 AFT_E2E_ROOT（缺省整组跳过）。
+  aft-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # 固定 commit，上游改动不会把契约测试变成无关的 red。
+      - uses: actions/checkout@v7
+        with:
+          repository: webtorrent/magnet-uri
+          ref: 6effc8a7937eedf4ed776e3e0c9d848b6814f06e
+          path: .aft-e2e/magnet-uri
+
+      - uses: actions/checkout@v7
+        with:
+          repository: trim21/flood-client-py
+          ref: 53dc5dbf59bb7200a5527388ae9a03dafb9c072d
+          path: .aft-e2e/flood-client-py
+
+      - uses: actions/checkout@v7
+        with:
+          repository: cryptaliagy/tomlq
+          ref: c4a785cde4e91ffdca6661494474cd9b5ed23e8d
+          path: .aft-e2e/tomlq
+
+      - run: pnpm vitest run test/aft-e2e.test.ts
+        env:
+          AFT_E2E_ROOT: ${{ github.workspace }}/.aft-e2e
+
   # 矩阵 job 的 check context 带矩阵值（`check (24)`、`check (26)` …），直接写进
   # mergify.yml 会随 matrix 变化失效。这里收敛成单个稳定 context 供合并门槛引用。
   # 名字必须在所有 workflow 里唯一，否则 Mergify 的 check-success 只要任一同名 check
@@ -118,6 +157,7 @@ jobs:
     needs:
       - lint
       - test
+      - aft-e2e
     runs-on: ubuntu-slim # 只跑 echo，不需要 ubuntu-latest 的完整镜像与预装工具缓存
     steps:
-      - run: echo "all lint and node matrix checks passed"
+      - run: echo "all lint, node matrix and aft-e2e checks passed"
