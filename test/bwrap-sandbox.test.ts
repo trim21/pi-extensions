@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { type BwrapConfigFile, findBwrap } from "../src/bwrap/core.js";
 import { type BwrapInvocation, invocationArgv } from "../src/bwrap/exec.js";
@@ -628,18 +628,22 @@ describe("命令行预览与实际执行一致", () => {
       }),
     });
 
-    const timersBefore = process.getActiveResourcesInfo().filter((name) => name === "Timeout");
-    await expect(
-      runInSandbox(strategy, {
-        workspace: directory,
-        command: "echo 1",
-        timeout: 60,
-        onData: () => {},
-      }),
-    ).rejects.toThrow(/EACCES|permission denied/u);
-    // 已排定的超时定时器必须在结束路径上清掉：挂着的会白占事件循环到超时那一刻
-    expect(process.getActiveResourcesInfo().filter((name) => name === "Timeout")).toHaveLength(
-      timersBefore.length,
-    );
+    // 只统计被测代码自己排的定时器：进程级 getActiveResourcesInfo 会把 vitest 上报结果的
+    // 节流定时器（ref 的 100ms）一并算进来，前后两次采样跨过它到期就会假失败。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await expect(
+        runInSandbox(strategy, {
+          workspace: directory,
+          command: "echo 1",
+          timeout: 60,
+          onData: () => {},
+        }),
+      ).rejects.toThrow(/EACCES|permission denied/u);
+      // 已排定的超时定时器必须在结束路径上清掉：挂着的会白占事件循环到超时那一刻
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 30000);
 });
