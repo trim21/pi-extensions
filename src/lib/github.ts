@@ -657,7 +657,8 @@ export function createGithubChecks(api: GithubApi): GithubChecksClient {
         }),
       );
       return suites.map((suite) => ({
-        id: suite.id,
+        // openapi-types 把 int64 类型化成 number | bigint；JSON 响应里始终是 number。
+        id: Number(suite.id),
         appSlug: suite.app?.slug ?? "",
         status: suite.status,
         conclusion: suite.conclusion,
