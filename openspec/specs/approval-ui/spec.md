@@ -1,6 +1,10 @@
-# Spec Delta
+# approval-ui Specification
 
-## ADDED Requirements
+## Purpose
+
+定义所有需要用户审批的工具调用所共用的交互协议：审批模式的取值语义、`confirm` 第一层的两选项约束、批准与取消的共享语义，以及两种模式共用对话框正文的约束；具体动作与拒绝后流程由各审批 capability 定义。
+
+## Requirements
 
 ### Requirement: 审批交互模式
 
@@ -34,3 +38,9 @@
 
 - **WHEN** `approvalUi` 显式设为 `select`
 - **THEN** 审批框一次列出调用方 capability 定义的全部动作（含放行、拒绝与拒绝并附理由），行为与引入本 capability 前一致
+
+## Implementation
+
+共享辅助是 `src/lib/ui.ts` 的 `confirmApproval`：用两选项 `select` 实现确认（Esc 返回 `undefined`），不用 `ctx.ui.confirm`（Esc 会被当成拒绝，丢失 `cancelled` 语义）。模式由 `personalExtensions.approvalUi` 经主入口、文件工具集与 bwrap runtime 显式注入。
+
+涉及文件：`src/lib/ui.ts`。
