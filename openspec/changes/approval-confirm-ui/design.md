@@ -8,7 +8,7 @@
 
 **Goals:**
 
-- 一个配置开关切换两处审批的交互模式，缺省行为不变。
+- 一个配置开关切换两处审批的交互模式，缺省启用新交互，`select` 保留旧行为。
 - 新模式把「批准」压缩为一次确认，拒绝后才出现理由输入或完整动作列表。
 - 取消（Esc）的既有语义在两种模式下一致。
 
@@ -39,7 +39,13 @@ pi 的 `ctx.ui.confirm` 内部就是 `select(["Yes", "No"])`，按 Esc 与选「
 
 第一层 `Allow once` 直接放行；`Deny` 后展开与 `select` 模式相同的列表（含 `Allow once` 与 `Edit approval rules`），因此「勾选规则后放行」与「拒绝时持久化规则」两条既有路径都不丢，只是多一次点击。若拒绝分支去掉 `Allow once`，规范里「勾选规则后选择放行」的场景在新模式下不可达。
 
-### 5. 缺省 `confirm`，非法值告警后回退
+### 5. 共享交互协议独立成 `approval-ui` capability
+
+`approvalUi` 的模式语义、confirm 第一层两选项、Esc 与批准语义、正文一致性都是跨 capability 的契约，写在 `approval-ui` 一份 spec 里；`write-guard` 与 `bwrap` 只声明自己的动作集合、标签与拒绝后流程，`tool-registration` 只声明配置字段与缺省值。这样以后新增审批点时不必复制协议描述，也不会出现两处写法漂移。仓库已有跨 capability 引用先例（`bwrap` 引用 `bwrap-network`，`tool-registration` 引用 `bwrap` / `write-guard`）。
+
+备选：把协议放进 `tool-registration` 的 `approvalUi` 字段说明——否决，配置 capability 不应承载对话框行为。
+
+### 6. 缺省 `confirm`，非法值告警后回退
 
 与 `fileIo` / `fileIoReadTracking` 的既有容错一致：非法值推一条带字段路径与取值的 warning，其余配置照常生效。开关在扩展加载 / `session_start` 时求值，修改后需要 `/reload`，与其他 `personalExtensions` 字段一致。
 

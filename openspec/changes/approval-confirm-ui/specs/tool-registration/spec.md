@@ -9,7 +9,7 @@
 - `fileIo`：兜底的文件 IO 工具集，取值 `"claude-code"` 或 `"opencode"`，缺省 `"claude-code"`。
 - `fileIoByModel`：可选数组，条目为 `{ models: string[], fileIo: "claude-code" | "opencode" }`，按顺序取第一条模型命中的条目覆盖 `fileIo`。
 - `fileIoReadTracking`：可选布尔值，缺省 `true`；`false` 时生效的文件 IO 工具集 MUST NOT 维护 read-before-write 记账（详见下条「文件 IO 工具集的已读记账」）。
-- `approvalUi`：可选值，取值 `"select"` 或 `"confirm"`，缺省 `"confirm"`；决定写保护与 bwrap 提权审批的交互模式（见 `write-guard` 与 `bwrap` capability）。
+- `approvalUi`：可选值，取值 `"select"` 或 `"confirm"`，缺省 `"confirm"`；决定写保护与 bwrap 提权审批的交互模式，共享语义见 `approval-ui` capability。
 - `disabledTools` / `enabledTools` / `codemodeOnlyTools`：可选数组，条目 MUST 是工具名模式字符串，或 `{ tools: string[], models?: string[] }`。工具名与模型名都用通配模式匹配；工具名按名称整体匹配；模型名 MUST 同时尝试匹配当前模型的 `model id` 与 `provider/model` 两种写法。
 - `shell`：可选对象，目前只有 `env` 字段；`shell.env` MUST 是「环境变量名 → 字符串值」的映射，作为 bash 工具执行命令时的额外环境变量，生效方式见 `bwrap` capability 的「命令执行环境」要求。
 
@@ -18,7 +18,7 @@
 #### Scenario: 未配置时使用默认值
 
 - **WHEN** settings.json 没有 `personalExtensions` section
-- **THEN** 注册 claude-code 那套文件 IO 工具集，维护 read-before-write 记账，审批使用 `select` 模式，不额外禁用任何工具，也不启用任何 codemode-only 工具，bash 命令不注入任何额外环境变量
+- **THEN** 注册 claude-code 那套文件 IO 工具集，维护 read-before-write 记账，审批使用 `confirm` 模式，不额外禁用任何工具，也不启用任何 codemode-only 工具，bash 命令不注入任何额外环境变量
 
 #### Scenario: 通配匹配
 
@@ -48,7 +48,7 @@
 #### Scenario: 选择审批 UI 模式
 
 - **WHEN** `approvalUi` 未配置或为 `"confirm"`
-- **THEN** 工作区外写入与 bwrap 提权审批先弹两选项确认，只有拒绝后才追问理由或展开完整动作列表；`approvalUi` 为 `"select"` 时保持原有完整列表
+- **THEN** 写保护与 bwrap 提权审批使用 `confirm` 交互（见 `approval-ui` capability）；显式设为 `"select"` 时两者都使用原有完整列表
 
 #### Scenario: 非法取值给出警告
 

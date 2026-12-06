@@ -23,3 +23,7 @@
 ## Workflow follow-up
 
 - 评审通过后归档该 change，并按需同步主 spec。
+
+## 5. 规范组织
+
+- [x] 5.1 新增 `approval-ui` capability 承载共享审批协议，`write-guard` / `bwrap` / `tool-registration` 的 delta 改为引用它并只保留各自的动作与拒绝流程；`openspec validate` 通过。

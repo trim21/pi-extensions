@@ -18,17 +18,18 @@
   - 与旧模式一致：`Deny` / `Deny with reason` 仍会持久化子菜单里勾选的规则。
 - `select` 模式的两处审批行为保持不变。
 - 两套模式共用同一份对话框正文与同一份拒绝文案来源，避免信息随模式变化。
+- 共享交互协议（第一层两选项、`Esc` = `cancelled`、批准等价、正文一致）收敛到新的 `approval-ui` capability；`write-guard` / `bwrap` 只定义各自的动作集合与拒绝后流程，不再重复描述协议本身。
 
 ## Capabilities
 
 ### New Capabilities
 
-无。
+- `approval-ui`: 审批交互的共享协议——`approvalUi` 取值的语义、`confirm` 第一层只有放行/拒绝两项、批准等价于 `select` 放行、两种模式取消都按 `cancelled`、共用对话框正文。
 
 ### Modified Capabilities
 
-- `write-guard`: 外部路径审批的交互流程按 `approvalUi` 分模式；`confirm` 模式下拒绝才追问理由，取消语义保持不变。
-- `bwrap`: 提权审批的第一层改为按 `approvalUi` 分模式；`confirm` 模式的拒绝分支保留现有动作列表。
+- `write-guard`: 外部路径审批按 `approval-ui` 协议分模式；`confirm` 模式下拒绝才追问理由，并定义本 capability 的动作标签与拒绝文案。
+- `bwrap`: 提权审批按 `approval-ui` 协议分模式；`confirm` 模式的拒绝分支保留现有完整动作列表。
 - `tool-registration`: `personalExtensions` 新增 `approvalUi` 字段与缺省值、非法值告警。
 
 ## Impact
