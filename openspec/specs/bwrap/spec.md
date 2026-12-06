@@ -42,7 +42,7 @@ bash 命令在沙箱内执行，可写文件系统边界由 **fs 模式**决定�
 
 ### Requirement: 提权审批
 
-模型需要全权限（`dangerouslyDisableSandbox: true`）时，命令 MUST 由审批规则集判定：链上任一命令命中 `deny` 规则即整体拒绝；链上所有命令都命中 `allow` 规则才整体自动放行；含写入文件的重定向（`>` / `>>` / `&>` / `>&file` 等）的命令即使规则全匹配也不自动放行；其余情况弹确认框交用户决定。同一条命令同时命中多条规则时，规则数组中靠后的那条决定其动作（项目规则排在全局规则之后）。`/bwrap-deny-request` 生效或运行在固定沙箱时，非沙箱请求直接拒绝，规则与确认框都不参与。
+模型需要全权限（`dangerouslyDisableSandbox: true`）时，命令 MUST 由审批规则集判定：链上任一命令命中 `deny` 规则即整体拒绝；链上所有命令都命中 `allow` 规则才整体自动放行；含写入文件的重定向（`>` / `>>` / `&>` / `>&file` 等）的命令即使规则全匹配也不自动放行；其余情况弹确认框交用户决定。确认框遵循 `approval-ui` capability 的返回契约；本 capability 定义返回值映射：`Allow once` 以全权限执行；`Run this in sandbox` 改为沙盒内执行；`Deny` 拒绝；`Deny with reason` 拒绝并附上提交的理由（显式空提交按无理由处理）；`Edit approval rules` 打开规则多选子菜单、关闭后回到主决策；取消（对话框关闭 / 中止）中止本次调用并按拒绝处理，不持久化任何规则。子菜单勾选的规则在放行与拒绝时都持久化（见「审批规则的持久化」）。同一条命令同时命中多条规则时，规则数组中靠后的那条决定其动作（项目规则排在全局规则之后）。`/bwrap-deny-request` 生效或运行在固定沙箱时，非沙箱请求直接拒绝，规则与确认框都不参与。
 
 #### Scenario: 命中 allow 规则自动放行
 
@@ -83,11 +83,6 @@ bash 命令在沙箱内执行，可写文件系统边界由 **fs 模式**决定�
 
 - **WHEN** 命令未命中任何审批规则
 - **THEN** 弹出确认框，用户批准后以全权限执行
-
-#### Scenario: 拒绝理由输入框取消回到主决策
-
-- **WHEN** 用户在主决策选「Deny with reason」，随后在理由输入框按 Esc
-- **THEN** 回到主决策重新选择，不把取消当成空理由拒绝；只有显式空提交才按无理由拒绝处理
 
 #### Scenario: 请求被拒绝时规则不参与
 
@@ -248,7 +243,7 @@ Bash 工具执行命令时的环境 MUST 由执行层自己的基础值（`HOME`
 - **bwrap argv 组装**：`--new-session --die-with-parent --unshare-user --unshare-pid` 建立独立会话与 user/pid namespace，`--dev /dev --proc /proc` 挂载设备与 procfs，`--ro-bind / /` 只读挂载整个根，然后按配置叠加 `--bind-try`（可写路径，不存在自动忽略）、`--ro-bind-try`（保护目录）、`--tmpfs` / `/dev/null` 覆盖（denyPaths）；指定 uid/gid 时追加 `--uid` / `--gid`，`network: "block"` 追加 `--unshare-net`。完整命令行（含 `nsenter` 前缀）由 `invocationArgv` 一处产出，`--print-args` 预览与实际执行共用它。
 - **执行路径的错误语义**：`execArgv` 是唯一的子进程生命周期实现——命令以独立进程组启动，超时与取消都终止整组，超时抛 `TimeoutError`（`message` 为 `timeout:<秒>`）、取消抛 `signal.reason`（默认 AbortError）；启动失败立即结束并清掉已排定的超时定时器。沙箱路径的 `execInvocation` 与不经沙箱的 `createLocalBashOperations` 共用它，语义不因网络模式或是否沙箱而变；两边的环境都取自 `shellBaseEnv`。
 - **模式解析**（`resolveBwrap`）：fs 与 network 是两个独立轴；仅当两者都为 `allow-all` 时 `bwrapEnabled` 为 false、命令不经 bwrap 直接本地执行。`readonly` 清空 `writablePaths` 与 `extraWritablePaths`，`workspace-write` 用配置的可写路径，`allow-all` 把整棵根挂成可写（保护绑定随之取消）。headless 会话不强制模式，只在需要用户审批时按拒绝处理（无 UI 可弹框）。Windows 上每条命令都走审批；bwrap 缺失时 fail-closed。
-- **审批**：`dangerouslyDisableSandbox` 命令的判定由 `createApprovalRuleSet`（`src/bwrap/approval-rules.ts`）独占——`evaluate` 给出 allow / deny / 交人审（用 tree-sitter 解析命令并按命令原文做通配匹配，含嵌套 `$(...)` 内的命令；deny 优先、allow 需全链命中、含输出重定向 `>` / `>>` / `&>` / `>&file` 时不自动放行、单条命令上靠后的规则优先）；审批子菜单只列 `pendingPatterns`（候选模式去重后仍未命中 allow 的），候选模式由 BashArity 归一生成（`git checkout main` → `git checkout *`），只用于建议、不参与 `evaluate` 匹配；用户勾选后由 `addAllowRules` 追加并调用注入的 `persist` 落盘。规则集的三条协作方（规则 getter、候选模式生成、持久化实现）都由 runtime 注入：规则 getter 让它跟随 `resolved` 的替换（`/bwrap-reload`、`/bwrap-fs-*`）而不必重建，持久化实现把项目配置文件写回与缓存刷新留在 runtime。
+- **审批**：`dangerouslyDisableSandbox` 命令的判定由 `createApprovalRuleSet`（`src/bwrap/approval-rules.ts`）独占——`evaluate` 给出 allow / deny / 交人审（用 tree-sitter 解析命令并按命令原文做通配匹配，含嵌套 `$(...)` 内的命令；deny 优先、allow 需全链命中、含输出重定向 `>` / `>>` / `&>` / `>&file` 时不自动放行、单条命令上靠后的规则优先）；审批子菜单只列 `pendingPatterns`（候选模式去重后仍未命中 allow 的），候选模式由 BashArity 归一生成（`git checkout main` → `git checkout *`），只用于建议、不参与 `evaluate` 匹配；用户勾选后由 `addAllowRules` 追加并调用注入的 `persist` 落盘。主决策与规则子菜单的对话框返回值契约由 `src/lib/ui.ts` 的 `selectWithOptionalInput` / `selectMultiple` 实现（契约见 `approval-ui`）。规则集的三条协作方（规则 getter、候选模式生成、持久化实现）都由 runtime 注入：规则 getter 让它跟随 `resolved` 的替换（`/bwrap-reload`、`/bwrap-fs-*`）而不必重建，持久化实现把项目配置文件写回与缓存刷新留在 runtime。
 - **配置加载**：`~/.pi/agent/sandbox.json`（全局）与 `.pi/sandbox.json`（项目）合并，项目优先；fs / network 可用 `/bwrap-fs-*` / `/bwrap-network-*` 命令运行时切换。默认值为 `fs.mode: workspace-write`、`fs.writablePaths: [".", "/tmp"]`、`network.mode: block`、`extraArgs: []`；`bwrapPath`、`network.mihomoPath`、`network.slirp4netnsPath` 可覆盖二进制路径。审批规则可经 `/bwrap-deny-request` 与 `/bwrap-allow-request` 切换本会话的拒绝/放行策略。固定沙箱（子代理 frontmatter 声明的配置）不注册 `/bwrap-*` 命令，避免切模式放宽声明的沙箱。
 
-涉及文件：`src/bwrap/core.ts`、`src/bwrap/exec.ts`、`src/bwrap/sandbox.ts`、`src/bwrap/runtime.ts`。
+涉及文件：`src/bwrap/core.ts`、`src/bwrap/exec.ts`、`src/bwrap/sandbox.ts`、`src/bwrap/runtime.ts`、`src/lib/ui.ts`。
