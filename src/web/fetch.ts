@@ -27,7 +27,6 @@ import { resolvePathArg } from "../lib/path.js";
 import { createRequestPolicy } from "../lib/request-policy.js";
 import type { ToolBus } from "../lib/tool-bus.js";
 import { registerToolsOnSessionStart, type ToolModule } from "../lib/tool-registration.js";
-import { type ApprovalUi, readToolsConfig } from "../lib/tools-config.js";
 import { guardWriteAccess } from "../lib/write-guard.js";
 
 const MAX_REDIRECTS = 5;
@@ -359,10 +358,7 @@ function truncateMarkdown(text: string): { text: string; truncated: boolean } {
   return { text: (cut > 0 ? sliced.slice(0, cut) : sliced) + "\n…(已截断)", truncated: true };
 }
 
-export function createWebFetchTool(
-  pi: ExtensionAPI,
-  approvalUi: ApprovalUi = "select",
-): (bus: ToolBus) => void {
+export function createWebFetchTool(pi: ExtensionAPI): (bus: ToolBus) => void {
   // 自己建一份非沙盒请求策略并订阅 pi.events：/bwrap-deny-request 在 bash 入口
   // 切换时会同步过来。
   const policy = createRequestPolicy(pi.events);
@@ -403,7 +399,6 @@ export function createWebFetchTool(
             absolutePath: destination,
             policy,
             signal,
-            approvalUi,
           });
         }
 
@@ -449,12 +444,12 @@ export function createWebFetchTool(
 }
 
 /** 工具集入口形态：入口用它取注册函数。 */
-export function createWebFetch(pi: ExtensionAPI, approvalUi?: ApprovalUi): ToolModule {
-  const registerTool = createWebFetchTool(pi, approvalUi);
+export function createWebFetch(pi: ExtensionAPI): ToolModule {
+  const registerTool = createWebFetchTool(pi);
   return { register: registerTool };
 }
 
 /** 独立扩展入口：在 session_start 里按本会话模型注册。 */
 export default function webFetchTool(pi: ExtensionAPI): void {
-  registerToolsOnSessionStart(pi, createWebFetchTool(pi, readToolsConfig().approvalUi));
+  registerToolsOnSessionStart(pi, createWebFetchTool(pi));
 }

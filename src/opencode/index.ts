@@ -37,9 +37,8 @@ export interface OpencodeToolsetOptions {
 export function createOpencodeTools(pi: ExtensionAPI, options?: OpencodeToolsetOptions) {
   // 非沙盒请求策略由本工具集创建，注入文件工具与 bash runtime 共享同一份。
   const policy = options?.policy ?? createRequestPolicy(pi.events);
-  const config = readToolsConfig();
   const runtime =
-    options?.runtime ?? createBwrapRuntime(policy, undefined, config.shellEnv, config.approvalUi);
+    options?.runtime ?? createBwrapRuntime(policy, undefined, readToolsConfig().shellEnv);
   // 独立入口（不经 src/index.ts 的共享服务）要自己接上 bwrap 的会话钩子与 /bwrap* 命令。
   if (options?.runtime === undefined) {
     runtime.setup(pi);
@@ -48,7 +47,6 @@ export function createOpencodeTools(pi: ExtensionAPI, options?: OpencodeToolsetO
     policy,
     bus: options?.bus,
     manager: options?.manager,
-    approvalUi: config.approvalUi,
   });
 
   return {

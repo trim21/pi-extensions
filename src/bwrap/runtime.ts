@@ -22,13 +22,7 @@ import { isUnknownArray } from "../lib/narrow.js";
 import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { formatDisplayPath } from "../lib/path.js";
 import { createRequestPolicy, type RequestPolicy } from "../lib/request-policy.js";
-import type { ApprovalUi } from "../lib/tools-config.js";
-import {
-  confirmApproval,
-  type SelectAction,
-  selectMultiple,
-  selectWithOptionalInput,
-} from "../lib/ui.js";
+import { type SelectAction, selectMultiple, selectWithOptionalInput } from "../lib/ui.js";
 import {
   type ApprovalRule,
   type ApprovalRuleSet,
@@ -439,19 +433,15 @@ export class BwrapRuntime {
   private readonly config: BwrapConfig | undefined;
   /** 注入给每条 bash 命令的额外环境变量（`personalExtensions.shell.env`），沙箱内外都生效。 */
   private readonly env: Readonly<Record<string, string>>;
-  /** 提权审批的交互模式（`personalExtensions.approvalUi`），缺省 select。 */
-  private readonly approvalUi: ApprovalUi;
 
   constructor(
     policy: RequestPolicy,
     config?: BwrapConfig,
     env: Readonly<Record<string, string>> = {},
-    approvalUi: ApprovalUi = "select",
   ) {
     this.policy = policy;
     this.config = config;
     this.env = env;
-    this.approvalUi = approvalUi;
   }
 
   setup(pi: ExtensionAPI): void {
@@ -833,21 +823,6 @@ export class BwrapRuntime {
     }
     const description = lines.join("\n");
 
-    // confirm 模式先用两选项确认压缩常见路径；拒绝后才进入完整动作列表。
-    if (this.approvalUi === "confirm") {
-      const verdict = await confirmApproval(description, ctx.ui, {
-        signal: ctx.signal,
-        approveLabel: ALLOW_ONCE,
-        denyLabel: DENY,
-      });
-      if (verdict === undefined) {
-        return undefined;
-      }
-      if (verdict === "approve") {
-        return { result: ALLOW_ONCE, foreverApprovedPattern: [] };
-      }
-    }
-
     // 主决策列表：允许一次 / 拒绝 / 拒绝并附理由。有可持久化的 pattern 时
     // 追加折叠入口，进入子菜单逐项勾选。
     const actions: SelectAction[] = [
@@ -1143,13 +1118,11 @@ export class BwrapRuntime {
  * sandbox.json 加载。
  * env 为注入给每条命令的额外环境变量（`personalExtensions.shell.env`）：由入口显式
  * 传入，缺省不注入——测试里创建 runtime 因此读不到开发机的 settings.json。
- * approvalUi 为提权审批的交互模式（`personalExtensions.approvalUi`），缺省 select。
  */
 export function createBwrapRuntime(
   policy: RequestPolicy = createRequestPolicy(),
   config?: BwrapConfig,
   env?: Readonly<Record<string, string>>,
-  approvalUi: ApprovalUi = "select",
 ): BwrapRuntime {
-  return new BwrapRuntime(policy, config, env, approvalUi);
+  return new BwrapRuntime(policy, config, env);
 }

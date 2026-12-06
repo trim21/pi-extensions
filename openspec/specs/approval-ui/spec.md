@@ -2,45 +2,42 @@
 
 ## Purpose
 
-定义所有需要用户审批的工具调用所共用的交互协议：审批模式的取值语义、`confirm` 第一层的两选项约束、批准与取消的共享语义，以及两种模式共用对话框正文的约束；具体动作与拒绝后流程由各审批 capability 定义。
+定义工作区外写入与 bwrap 提权共用的审批对话框契约：调用方给出对话框正文与动作列表，UI 层返回「选中某个动作」或「取消」；带输入的动作在选中后收集一段文本。各调用方在自己的 capability 里定义每个返回值对应怎么处理。
 
 ## Requirements
 
-### Requirement: 审批交互模式
+### Requirement: 审批对话框的返回契约
 
-需要用户审批的工具调用（工作区外写入、bwrap 提权等）SHALL 按 `personalExtensions.approvalUi` 选择交互模式。`"confirm"`（缺省）的第一层确认框 MUST 只提供「放行」与「拒绝」两个选项，MUST NOT 直接给出「拒绝并附理由」等其他动作；只有拒绝后才进入调用方 capability 定义的后续流程（追问理由或展开完整动作列表）。`"select"` 一次列出调用方 capability 定义的全部动作（含放行、拒绝与拒绝并附理由），行为与引入本 capability 前一致。
+审批对话框 MUST 由调用方给出的动作列表构成（每个动作有 label，可带输入提示 `inputPrompt`），并 MUST 只以以下结果之一返回：
 
-两种模式 MUST 共用同一份对话框正文，且批准后的处理（批准复查、执行与副作用）MUST 与 `select` 模式下选放行完全相同。取消（Esc / 对话框被中止）在两种模式下 MUST 都按 `cancelled` 处理，MUST NOT 产生放行、拒绝理由或持久化规则。
+- 选中不带输入的动作：返回该动作的 label；
+- 选中带输入的动作：先弹自由文本输入框，提交后返回该 label 与 trim 后的文本（空串是合法的显式空提交）；
+- 取消：动作列表被关闭 / Esc，或整个对话框被中止。
 
-各 capability 自己定义放行的标签、动作集合与拒绝后的流程；本 capability 只约束上述共享协议与 `approvalUi` 取值的语义。
+输入框的取消（Esc）MUST 回到动作列表重新选择，MUST NOT 被当成空提交，也 MUST NOT 结束整个对话框；只有输入框随整个对话框一起被中止时才返回取消。取消 MUST 与选中任何拒绝动作区分开：调用方 MUST NOT 把取消当成显式拒绝理由，也 MUST NOT 在取消时持久化审批规则。
 
-#### Scenario: confirm 模式第一层只有两项
+#### Scenario: 选中动作直接返回
 
-- **WHEN** `approvalUi` 未配置或为 `confirm`，某工具调用触发审批
-- **THEN** 第一层确认框只提供放行与拒绝两个选项，不提供「拒绝并附理由」等其他动作
+- **WHEN** 用户在动作列表选中一个不带输入的动作
+- **THEN** 调用方拿到该动作的 label，对话框不再要求额外输入
 
-#### Scenario: confirm 模式批准等价于 select 放行
+#### Scenario: 带输入的动作先收集文本
 
-- **WHEN** `approvalUi` 为 `confirm`，用户在第一层选放行
-- **THEN** 按调用方 capability 的放行路径继续（批准复查、执行与副作用与 `select` 模式下选放行相同），不进入拒绝后的后续流程
+- **WHEN** 用户选中一个带输入提示的动作并提交文本
+- **THEN** 调用方拿到该动作的 label 与 trim 后的文本；只含空白字符的提交按空串返回
 
-#### Scenario: confirm 模式拒绝进入 capability 定义的后续流程
+#### Scenario: 输入框取消回到动作列表
 
-- **WHEN** `approvalUi` 为 `confirm`，用户在第一层选拒绝
-- **THEN** 进入调用方 capability 定义的拒绝后续流程（追问理由或展开完整动作列表），不直接结束审批
+- **WHEN** 用户选中带输入的动作，随后在输入框按 Esc
+- **THEN** 回到动作列表重新选择，不返回空串，也不结束对话框；只有显式空提交才产生空串
 
-#### Scenario: 两种模式取消语义一致
+#### Scenario: 动作列表取消
 
-- **WHEN** 用户在审批框按 Esc，或对话框被工具调用中止
-- **THEN** 按 `cancelled` 处理，与 `select` 模式一致，不产生放行、拒绝理由或持久化规则
-
-#### Scenario: select 模式保持原有列表
-
-- **WHEN** `approvalUi` 显式设为 `select`
-- **THEN** 审批框一次列出调用方 capability 定义的全部动作（含放行、拒绝与拒绝并附理由），行为与引入本 capability 前一致
+- **WHEN** 用户在动作列表按 Esc，或工具调用的中止信号关闭了对话框
+- **THEN** 返回取消；调用方按自己 capability 的取消语义处理，不产生拒绝理由，也不持久化规则
 
 ## Implementation
 
-共享辅助是 `src/lib/ui.ts` 的 `confirmApproval`：用两选项 `select` 实现确认（Esc 返回 `undefined`），不用 `ctx.ui.confirm`（Esc 会被当成拒绝，丢失 `cancelled` 语义）。模式由 `personalExtensions.approvalUi` 经主入口、文件工具集与 bwrap runtime 显式注入。
+共享实现在 `src/lib/ui.ts` 的 `selectWithOptionalInput`（组合 `ui.select` 与 `ui.input`）：选中 `inputPrompt` 动作时进入输入框，输入框 Esc 用 `continue` 回到选择列表；`signal` 中止时直接返回 `undefined`。当前调用方是 bwrap 提权审批；写保护在 `src/lib/write-guard.ts` 内有等价的内联循环。
 
 涉及文件：`src/lib/ui.ts`。

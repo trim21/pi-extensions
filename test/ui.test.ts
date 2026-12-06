@@ -3,12 +3,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  confirmApproval,
-  type SelectAction,
-  selectMultiple,
-  selectWithOptionalInput,
-} from "../src/lib/ui.js";
+import { type SelectAction, selectMultiple, selectWithOptionalInput } from "../src/lib/ui.js";
 
 function uiWith(select: ReturnType<typeof vi.fn>, input: ReturnType<typeof vi.fn> = vi.fn()) {
   return { select, input } as never;
@@ -179,31 +174,5 @@ describe("selectMultiple", () => {
     await expect(selectMultiple("Pick", tricky, uiWith(select), { doneLabel })).resolves.toEqual([
       "☐ already",
     ]);
-  });
-});
-
-describe("confirmApproval", () => {
-  const options = { approveLabel: "Allow", denyLabel: "Deny" };
-
-  it("shows exactly the approve and deny labels and passes the signal", async () => {
-    const controller = new AbortController();
-    const select = vi.fn(async () => "Allow");
-
-    await expect(
-      confirmApproval("Approve?", uiWith(select), { ...options, signal: controller.signal }),
-    ).resolves.toBe("approve");
-    expect(select).toHaveBeenCalledWith("Approve?", ["Allow", "Deny"], {
-      signal: controller.signal,
-    });
-  });
-
-  it("maps the deny label to deny", async () => {
-    const select = vi.fn(async () => "Deny");
-    await expect(confirmApproval("Approve?", uiWith(select), options)).resolves.toBe("deny");
-  });
-
-  it("returns undefined when the dialog is dismissed", async () => {
-    const select = vi.fn(async () => {});
-    await expect(confirmApproval("Approve?", uiWith(select), options)).resolves.toBeUndefined();
   });
 });
