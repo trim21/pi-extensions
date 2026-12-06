@@ -351,6 +351,75 @@ describe("guardWriteAccess", () => {
     },
   );
 
+  it.skipIf(process.platform === "win32")(
+    "confirm 模式第一层只给两选项，批准后不追问理由",
+    async () => {
+      const select = vi.fn(async () => "Approve once");
+      const input = vi.fn();
+      await expect(
+        guardWriteAccess(ctxWith({ ui: { select, input } }), {
+          ...writeOptions(OUTSIDE),
+          approvalUi: "confirm",
+        }),
+      ).resolves.toBeUndefined();
+      expect(select).toHaveBeenCalledWith(
+        expect.stringContaining("Model requests write access outside workspace"),
+        ["Approve once", "Block"],
+        { signal: undefined },
+      );
+      expect(input).not.toHaveBeenCalled();
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "confirm 模式拒绝后才追问理由，并把理由带回模型",
+    async () => {
+      const select = vi.fn(async () => "Block");
+      const input = vi.fn(async () => "not allowed");
+      await expect(
+        guardWriteAccess(ctxWith({ ui: { select, input } }), {
+          ...writeOptions(OUTSIDE),
+          approvalUi: "confirm",
+        }),
+      ).rejects.toThrow("user deny write: not allowed");
+      expect(input).toHaveBeenCalledWith("Why was this write denied?", undefined, {
+        signal: undefined,
+      });
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "confirm 模式拒绝后空提交或取消输入框按无理由拒绝处理",
+    async () => {
+      for (const feedback of ["", undefined]) {
+        const select = vi.fn(async () => "Block");
+        const input = vi.fn(async () => feedback);
+        const abort = vi.fn();
+        await expect(
+          guardWriteAccess(ctxWith({ ui: { select, input }, abort }), {
+            ...writeOptions(OUTSIDE),
+            approvalUi: "confirm",
+          }),
+        ).rejects.toThrow("user deny write: blocked");
+        expect(abort).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")("confirm 模式第一层取消仍是 cancelled", async () => {
+    const abort = vi.fn();
+    const select = vi.fn(async () => undefined as string | undefined);
+    const input = vi.fn();
+    await expect(
+      guardWriteAccess(ctxWith({ ui: { select, input }, abort }), {
+        ...writeOptions(OUTSIDE),
+        approvalUi: "confirm",
+      }),
+    ).rejects.toThrow("user deny write: cancelled");
+    expect(abort).toHaveBeenCalled();
+    expect(input).not.toHaveBeenCalled();
+  });
+
   it.skipIf(process.platform === "win32")("uses the calling tool's name in the error", async () => {
     const select = vi.fn(async () => "Block");
     await expect(

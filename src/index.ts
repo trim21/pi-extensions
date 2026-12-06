@@ -36,7 +36,10 @@ export default function personalExtensions(pi: ExtensionAPI): void {
   const registration = createToolRegistration(pi);
   // 共享服务要在 registration 之后创建：LSP manager 的 session_start handler 得
   // 排在「记录本会话模型」的 handler 之后。
-  const services = createToolServices(pi, { shellEnv: registration.config.shellEnv });
+  const services = createToolServices(pi, {
+    shellEnv: registration.config.shellEnv,
+    approvalUi: registration.config.approvalUi,
+  });
 
   // 与文件工具集无关的模块（各自在 create 里注册自己的会话钩子与提示）。
   const modules: { name: string; module: ToolModule }[] = [];
@@ -50,7 +53,7 @@ export default function personalExtensions(pi: ExtensionAPI): void {
   addModule("talk", createTalkTools(pi));
   addModule("spawn-agent", createSpawnAgentTool());
   addModule("web_search", createWebSearchTool());
-  addModule("web_fetch", createWebFetch(pi));
+  addModule("web_fetch", createWebFetch(pi, registration.config.approvalUi));
   const aft = createAftTools(pi);
   const codemode = createCodemodeTools(pi);
 
@@ -90,12 +93,14 @@ export default function personalExtensions(pi: ExtensionAPI): void {
             bus,
             manager: services.manager,
             readTracking: registration.config.fileIoReadTracking,
+            approvalUi: registration.config.approvalUi,
           })
         : createClaudeCodeFileTools(pi, {
             policy: services.policy,
             bus,
             manager: services.manager,
             readTracking: registration.config.fileIoReadTracking,
+            approvalUi: registration.config.approvalUi,
           });
     services.setLspEnabledHandler((service) => fileToolset.onLspEnabled(bus, service));
     runModule(kind, () => fileToolset.restoreReads(ctx));

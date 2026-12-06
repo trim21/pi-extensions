@@ -19,11 +19,13 @@
 
 import { basename, isAbsolute, relative, sep } from "node:path";
 
-import { generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
+import { type ExtensionContext, generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
 
 import { digestIfExists, snapshotOf } from "./file-reads.js";
 import { fenceCodeBlock } from "./markdown.js";
 import type { RequestPolicy } from "./request-policy.js";
+import type { ApprovalUi } from "./tools-config.js";
+import { confirmApproval } from "./ui.js";
 
 const ALWAYS_ALLOW = ["/tmp"];
 const MAX_PREVIEW_LINES = 100;
@@ -112,18 +114,7 @@ export interface WriteGuardContext {
   cwd: string;
   hasUI: boolean;
   abort?: () => void;
-  ui?: {
-    select: (
-      title: string,
-      options: string[],
-      opts?: { signal?: AbortSignal },
-    ) => Promise<string | undefined>;
-    input: (
-      title: string,
-      placeholder?: string,
-      opts?: { signal?: AbortSignal },
-    ) => Promise<string | undefined>;
-  };
+  ui?: Pick<ExtensionContext["ui"], "select" | "input">;
 }
 
 export interface WriteGuardOptions {
@@ -139,6 +130,8 @@ export interface WriteGuardOptions {
   policy: RequestPolicy;
   /** 工具调用的中止信号：透传给审批对话框，工具被取消时对话框一起关掉。 */
   signal?: AbortSignal;
+  /** 审批对话框的交互模式，缺省 `select`（一次列出全部动作）。 */
+  approvalUi?: ApprovalUi;
   /** 本次调用不可请求用户审批（codemode 的嵌套调用）：区外写入直接失败，不弹框。 */
   unapprovable?: boolean;
 }
@@ -181,21 +174,44 @@ export async function guardWriteAccess(
     );
   }
 
-  if (!ctx.hasUI || !ctx.ui) {
+  const ui = ctx.ui;
+  if (!ui || !ctx.hasUI) {
     throw new Error(`Path "${absolutePath}" is outside workspace. No UI available for approval.`);
   }
 
-  for (;;) {
-    const diffPreview =
-      opts.mutation === undefined ? undefined : renderMutationPreview(absolutePath, opts.mutation);
-    const title =
-      `Model requests write access outside workspace:\n\n` +
-      `  Tool:  ${opts.toolName}\n` +
-      `  Path:  ${absolutePath}\n` +
-      (diffPreview ? `\n${diffPreview}\n` : "") +
-      `\nAllow?`;
+  const diffPreview =
+    opts.mutation === undefined ? undefined : renderMutationPreview(absolutePath, opts.mutation);
+  const title =
+    `Model requests write access outside workspace:\n\n` +
+    `  Tool:  ${opts.toolName}\n` +
+    `  Path:  ${absolutePath}\n` +
+    (diffPreview ? `\n${diffPreview}\n` : "") +
+    `\nAllow?`;
 
-    const choice = await ctx.ui.select(title, ["Approve once", "Block", "Block with reason"], {
+  if (opts.approvalUi === "confirm") {
+    const verdict = await confirmApproval(title, ui, {
+      signal: opts.signal,
+      approveLabel: "Approve once",
+      denyLabel: "Block",
+    });
+    if (verdict === undefined) {
+      ctx.abort?.();
+      throw new Error(`user deny ${opts.toolName}: cancelled`);
+    }
+    if (verdict === "approve") {
+      await requireApprovedContentStillCurrent(opts);
+      return;
+    }
+    const feedback = await ui.input("Why was this write denied?", undefined, {
+      signal: opts.signal,
+    });
+    throw new Error(
+      feedback ? `user deny ${opts.toolName}: ${feedback}` : `user deny ${opts.toolName}: blocked`,
+    );
+  }
+
+  for (;;) {
+    const choice = await ui.select(title, ["Approve once", "Block", "Block with reason"], {
       signal: opts.signal,
     });
     if (choice === undefined) {
@@ -209,7 +225,7 @@ export async function guardWriteAccess(
     if (choice === "Block") {
       throw new Error(`user deny ${opts.toolName}: blocked`);
     }
-    const feedback = await ctx.ui.input("Why was this write denied?", undefined, {
+    const feedback = await ui.input("Why was this write denied?", undefined, {
       signal: opts.signal,
     });
     if (feedback === undefined) {

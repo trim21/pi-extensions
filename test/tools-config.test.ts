@@ -28,6 +28,7 @@ describe("personalExtensions 解析", () => {
 
     expect(parsed.fileIo).toBe("claude-code");
     expect(parsed.fileIoByModel).toEqual([]);
+    expect(parsed.approvalUi).toBe("select");
     expect(parsed.disabledTools).toEqual([]);
     expect(parsed.codemodeOnlyTools).toEqual([]);
     expect(parsed.warnings).toEqual([]);
@@ -76,6 +77,20 @@ describe("personalExtensions 解析", () => {
     expect(parsed.warnings).toHaveLength(1);
     expect(parsed.warnings[0]).toContain("personalExtensions.fileIoReadTracking");
     expect(parsed.warnings[0]).toContain("no");
+  });
+
+  it("approvalUi 缺省为 select，可显式切到 confirm", () => {
+    expect(config(undefined).approvalUi).toBe("select");
+    expect(config({ approvalUi: "confirm" }).approvalUi).toBe("confirm");
+  });
+
+  it("approvalUi 非法时按 select 处理并警告", () => {
+    const parsed = config({ approvalUi: "dialog" });
+
+    expect(parsed.approvalUi).toBe("select");
+    expect(parsed.warnings).toHaveLength(1);
+    expect(parsed.warnings[0]).toContain("personalExtensions.approvalUi");
+    expect(parsed.warnings[0]).toContain("dialog");
   });
 
   it("工具规则支持字符串与对象两种写法", () => {
