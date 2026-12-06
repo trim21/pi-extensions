@@ -9,7 +9,7 @@
 - `fileIo`：兜底的文件 IO 工具集，取值 `"claude-code"` 或 `"opencode"`，缺省 `"claude-code"`。
 - `fileIoByModel`：可选数组，条目为 `{ models: string[], fileIo: "claude-code" | "opencode" }`，按顺序取第一条模型命中的条目覆盖 `fileIo`。
 - `fileIoReadTracking`：可选布尔值，缺省 `true`；`false` 时生效的文件 IO 工具集 MUST NOT 维护 read-before-write 记账（详见下条「文件 IO 工具集的已读记账」）。
-- `approvalUi`：可选值，取值 `"select"` 或 `"confirm"`，缺省 `"select"`；决定写保护与 bwrap 提权审批的交互模式（见 `write-guard` 与 `bwrap` capability）。
+- `approvalUi`：可选值，取值 `"select"` 或 `"confirm"`，缺省 `"confirm"`；决定写保护与 bwrap 提权审批的交互模式（见 `write-guard` 与 `bwrap` capability）。
 - `disabledTools` / `enabledTools` / `codemodeOnlyTools`：可选数组，条目 MUST 是工具名模式字符串，或 `{ tools: string[], models?: string[] }`。工具名与模型名都用通配模式匹配；工具名按名称整体匹配；模型名 MUST 同时尝试匹配当前模型的 `model id` 与 `provider/model` 两种写法。
 - `shell`：可选对象，目前只有 `env` 字段；`shell.env` MUST 是「环境变量名 → 字符串值」的映射，作为 bash 工具执行命令时的额外环境变量，生效方式见 `bwrap` capability 的「命令执行环境」要求。
 
@@ -47,13 +47,13 @@
 
 #### Scenario: 选择审批 UI 模式
 
-- **WHEN** `approvalUi` 为 `"confirm"`
-- **THEN** 工作区外写入与 bwrap 提权审批先弹两选项确认，只有拒绝后才追问理由或展开完整动作列表；`approvalUi` 缺省或为 `"select"` 时保持原有完整列表
+- **WHEN** `approvalUi` 未配置或为 `"confirm"`
+- **THEN** 工作区外写入与 bwrap 提权审批先弹两选项确认，只有拒绝后才追问理由或展开完整动作列表；`approvalUi` 为 `"select"` 时保持原有完整列表
 
 #### Scenario: 非法取值给出警告
 
 - **WHEN** `fileIo` 不是 `claude-code` / `opencode`，`fileIoReadTracking` 不是布尔值，`approvalUi` 不是 `select` / `confirm`，或某条目既不是字符串也不是 `{ tools, models }`
-- **THEN** 该条被忽略，其余配置照常生效（`fileIoReadTracking` 非法时按 `true` 处理，`approvalUi` 非法时按 `select` 处理）；`fileIo` 的警告带取值，`fileIoReadTracking` / `approvalUi` 的警告指明字段路径与取值，数组条目的警告指明字段路径与下标
+- **THEN** 该条被忽略，其余配置照常生效（`fileIoReadTracking` 非法时按 `true` 处理，`approvalUi` 非法时按 `confirm` 处理）；`fileIo` 的警告带取值，`fileIoReadTracking` / `approvalUi` 的警告指明字段路径与取值，数组条目的警告指明字段路径与下标
 
 #### Scenario: shell.env 的非法取值给出警告
 

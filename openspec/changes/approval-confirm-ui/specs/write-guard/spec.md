@@ -4,7 +4,7 @@
 
 ### Requirement: 外部路径审批
 
-workspace 外部的写入需经确认对话框由用户审批，对话框展示变更预览。审批交互按 `personalExtensions.approvalUi` 分两种模式：`select`（缺省）在一个列表里给出「Approve once / Block / Block with reason」；`confirm` 先给出「Approve once / Block」两选项确认，只有拒绝后才追问理由，取消（Esc）仍按 `cancelled` 处理。两种模式的对话框正文相同（工具名、路径与 diff 预览），拒绝文案来源相同。路径按词法解析（`resolve` 后与 cwd 比较），MUST NOT 跟随 symlink：工作区内指向外部的 symlink 仍视为工作区内。
+workspace 外部的写入需经确认对话框由用户审批，对话框展示变更预览。审批交互按 `personalExtensions.approvalUi` 分两种模式：`confirm`（缺省）先给出「Approve once / Block」两选项确认，只有拒绝后才追问理由；`select` 在一个列表里给出「Approve once / Block / Block with reason」。两种模式下取消（Esc）都按 `cancelled` 处理。两种模式的对话框正文相同（工具名、路径与 diff 预览），拒绝文案来源相同。路径按词法解析（`resolve` 后与 cwd 比较），MUST NOT 跟随 symlink：工作区内指向外部的 symlink 仍视为工作区内。
 
 #### Scenario: 外部写入弹审批框
 
@@ -18,7 +18,7 @@ workspace 外部的写入需经确认对话框由用户审批，对话框展示�
 
 #### Scenario: 拒绝理由输入框取消回到审批框
 
-- **WHEN** `approvalUi` 为 `select`（或缺省），用户在审批框选「Block with reason」，随后在理由输入框按 Esc
+- **WHEN** `approvalUi` 显式设为 `select`，用户在审批框选「Block with reason」，随后在理由输入框按 Esc
 - **THEN** 回到审批框重新选择，不把取消当成无理由拒绝；只有显式空提交才按无理由拒绝处理
 
 #### Scenario: confirm 模式先做两选项确认

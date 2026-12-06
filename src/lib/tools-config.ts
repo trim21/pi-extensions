@@ -27,8 +27,8 @@
  * 读后未变校验、`details.reads` 回放），不影响 `fileIo` / `fileIoByModel` 选哪套
  * 工具集。
  *
- * `approvalUi` 决定写保护与 bwrap 提权审批的交互模式：`"select"`（缺省）一次列出
- * 全部动作；`"confirm"` 先做两选项确认，拒绝后才追问理由或展开其余选项。
+ * `approvalUi` 决定写保护与 bwrap 提权审批的交互模式：`"confirm"`（缺省）先做
+ * 两选项确认，拒绝后才追问理由或展开其余选项；`"select"` 一次列出全部动作。
  */
 
 import { readFileSync } from "node:fs";
@@ -46,8 +46,8 @@ import { parseWithSchema } from "./parse-with-schema.js";
 
 export const DEFAULT_FILE_IO: FileIoToolset = "claude-code";
 
-/** 审批对话框的交互模式，缺省 `select`。 */
-export const DEFAULT_APPROVAL_UI: ApprovalUi = "select";
+/** 审批对话框的交互模式，缺省 `confirm`。 */
+export const DEFAULT_APPROVAL_UI: ApprovalUi = "confirm";
 
 /** 文件 IO 工具集的取值。 */
 const fileIoSchema = Type.Union([Type.Literal("claude-code"), Type.Literal("opencode")]);

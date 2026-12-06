@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- 新增 `personalExtensions.approvalUi: "select" | "confirm"`，缺省 `"select"`；`select` 是当前行为，`confirm` 启用新交互。非法取值告警并回退 `select`。
+- 新增 `personalExtensions.approvalUi: "select" | "confirm"`，缺省 `"confirm"`（新交互）；`select` 保留改动前的完整列表行为。非法取值告警并回退 `confirm`。
 - `confirm` 模式下的写保护审批：
   - 第一层是两选项确认（`Approve once` / `Block`）；对话框正文仍是工具名、路径与 diff 预览。
   - Esc/关闭 = `cancelled`（保留现有语义，并继续中止工具调用）。

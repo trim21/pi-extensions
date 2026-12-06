@@ -39,7 +39,7 @@ pi 的 `ctx.ui.confirm` 内部就是 `select(["Yes", "No"])`，按 Esc 与选「
 
 第一层 `Allow once` 直接放行；`Deny` 后展开与 `select` 模式相同的列表（含 `Allow once` 与 `Edit approval rules`），因此「勾选规则后放行」与「拒绝时持久化规则」两条既有路径都不丢，只是多一次点击。若拒绝分支去掉 `Allow once`，规范里「勾选规则后选择放行」的场景在新模式下不可达。
 
-### 5. 缺省 `select`，非法值告警后回退
+### 5. 缺省 `confirm`，非法值告警后回退
 
 与 `fileIo` / `fileIoReadTracking` 的既有容错一致：非法值推一条带字段路径与取值的 warning，其余配置照常生效。开关在扩展加载 / `session_start` 时求值，修改后需要 `/reload`，与其他 `personalExtensions` 字段一致。
 
@@ -52,4 +52,4 @@ pi 的 `ctx.ui.confirm` 内部就是 `select(["Yes", "No"])`，按 Esc 与选「
 
 ## Migration Plan
 
-无数据迁移：缺省 `approvalUi: "select"`，行为与当前一致；用户显式设为 `"confirm"` 后 `/reload` 生效。回退只需删除该字段或改回 `"select"`。
+无数据迁移：缺省即 `confirm`，升级后 `/reload` 生效；需要旧交互时显式设为 `"select"`。

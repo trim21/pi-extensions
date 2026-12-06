@@ -2,7 +2,7 @@
 
 ## 1. 配置与 UI 辅助
 
-- [x] 1.1 在 `src/lib/tools-config.ts` 增加 `approvalUi`（`"select" | "confirm"`，缺省 `"select"`）与容错解析、警告文案；在 `test/tools-config.test.ts` 覆盖缺省值、合法值、非法值回退与警告，运行 `pnpm vitest run test/tools-config.test.ts` 通过。
+- [x] 1.1 在 `src/lib/tools-config.ts` 增加 `approvalUi`（`"select" | "confirm"`，缺省 `"confirm"`）与容错解析、警告文案；在 `test/tools-config.test.ts` 覆盖缺省值、合法值、非法值回退与警告，运行 `pnpm vitest run test/tools-config.test.ts` 通过。
 - [x] 1.2 在 `src/lib/ui.ts` 增加两选项确认辅助（返回 approve / deny / `undefined`，透传 `signal`）；在 `test/ui.test.ts` 覆盖三条返回值路径，运行 `pnpm vitest run test/ui.test.ts` 通过。
 
 ## 2. 写保护审批

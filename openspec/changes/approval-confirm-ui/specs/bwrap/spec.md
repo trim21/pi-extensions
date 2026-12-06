@@ -4,7 +4,7 @@
 
 ### Requirement: 提权审批
 
-模型需要全权限（`dangerouslyDisableSandbox: true`）时，命令 MUST 由审批规则集判定：链上任一命令命中 `deny` 规则即整体拒绝；链上所有命令都命中 `allow` 规则才整体自动放行；含写入文件的重定向（`>` / `>>` / `&>` / `>&file` 等）的命令即使规则全匹配也不自动放行；其余情况弹确认框交用户决定。同一条命令同时命中多条规则时，规则数组中靠后的那条决定其动作（项目规则排在全局规则之后）。`/bwrap-deny-request` 生效或运行在固定沙箱时，非沙箱请求直接拒绝，规则与确认框都不参与。确认框交互按 `personalExtensions.approvalUi` 分 `select`（缺省）与 `confirm` 两种模式：两种模式共用同一份对话框正文（reason、命令、workdir），取消（Esc）都按 `cancelled` 处理；交互差异见下方场景。
+模型需要全权限（`dangerouslyDisableSandbox: true`）时，命令 MUST 由审批规则集判定：链上任一命令命中 `deny` 规则即整体拒绝；链上所有命令都命中 `allow` 规则才整体自动放行；含写入文件的重定向（`>` / `>>` / `&>` / `>&file` 等）的命令即使规则全匹配也不自动放行；其余情况弹确认框交用户决定。同一条命令同时命中多条规则时，规则数组中靠后的那条决定其动作（项目规则排在全局规则之后）。`/bwrap-deny-request` 生效或运行在固定沙箱时，非沙箱请求直接拒绝，规则与确认框都不参与。确认框交互按 `personalExtensions.approvalUi` 分 `confirm`（缺省）与 `select` 两种模式：两种模式共用同一份对话框正文（reason、命令、workdir），取消（Esc）都按 `cancelled` 处理；交互差异见下方场景。
 
 #### Scenario: 命中 allow 规则自动放行
 
@@ -48,7 +48,7 @@
 
 #### Scenario: 拒绝理由输入框取消回到主决策
 
-- **WHEN** `approvalUi` 为 `select`（或缺省），用户在主决策选「Deny with reason」，随后在理由输入框按 Esc
+- **WHEN** `approvalUi` 显式设为 `select`，用户在主决策选「Deny with reason」，随后在理由输入框按 Esc
 - **THEN** 回到主决策重新选择，不把取消当成空理由拒绝；只有显式空提交才按无理由拒绝处理
 
 #### Scenario: confirm 模式先做两选项确认
