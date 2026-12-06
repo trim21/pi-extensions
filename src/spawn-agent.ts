@@ -234,6 +234,7 @@ export function subagentToolsExtension(
     const services = createToolServices(pi, {
       sandbox: agent.sandbox ?? SUBAGENT_DEFAULT_SANDBOX,
       shellEnv: registration.config.shellEnv,
+      approvalUi: registration.config.approvalUi,
     });
     const kind = toolsetsForToolNames(tools);
     if (!kind) {
@@ -247,12 +248,14 @@ export function subagentToolsExtension(
             bus: registration.bus,
             manager: services.manager,
             readTracking: registration.config.fileIoReadTracking,
+            approvalUi: registration.config.approvalUi,
           })
         : createOpencodeFileTools(pi, {
             policy: services.policy,
             bus: registration.bus,
             manager: services.manager,
             readTracking: registration.config.fileIoReadTracking,
+            approvalUi: registration.config.approvalUi,
           });
     services.setLspEnabledHandler((service) => fileToolset.onLspEnabled(registration.bus, service));
 

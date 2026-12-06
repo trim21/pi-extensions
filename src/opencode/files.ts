@@ -63,6 +63,7 @@ import { formatSubtitlePath } from "../lib/path.js";
 import { createRequestPolicy, type RequestPolicy } from "../lib/request-policy.js";
 import type { ToolBus } from "../lib/tool-bus.js";
 import { createToolRegistration } from "../lib/tool-registration.js";
+import type { ApprovalUi } from "../lib/tools-config.js";
 import { guardWriteAccess } from "../lib/write-guard.js";
 import { booleanParam } from "../lib/zod-tool.js";
 import { applyEdit, normalizeToLF, stripBom } from "./edit-engine.js";
@@ -627,6 +628,7 @@ function registerEditTool(
   policy: RequestPolicy,
   state: ReadsState,
   readTracking: boolean,
+  approvalUi: ApprovalUi,
 ): void {
   bus.register({
     name: "edit",
@@ -685,6 +687,7 @@ function registerEditTool(
               mutation: { contentOld: "", contentNew: newString },
               policy,
               signal,
+              approvalUi,
             });
             await mkdir(dirname(absolutePath), { recursive: true });
             signal?.throwIfAborted();
@@ -739,6 +742,7 @@ function registerEditTool(
             mutation: { contentOld: rawContent, contentNew: applied.finalContent },
             policy,
             signal,
+            approvalUi,
           });
           await writeFile(absolutePath, applied.finalContent, "utf8");
           const reads = await trackedRead(
@@ -817,6 +821,7 @@ function registerWriteTool(
   policy: RequestPolicy,
   state: ReadsState,
   readTracking: boolean,
+  approvalUi: ApprovalUi,
 ): void {
   bus.register({
     name: "write",
@@ -864,6 +869,7 @@ function registerWriteTool(
             mutation: { contentOld: existing?.toString("utf8") ?? "", contentNew: finalContent },
             policy,
             signal,
+            approvalUi,
           });
 
           await mkdir(dir, { recursive: true });
@@ -935,10 +941,11 @@ function registerFileTools(
   policy: RequestPolicy,
   state: ReadsState,
   readTracking = true,
+  approvalUi: ApprovalUi = "select",
 ): void {
   registerReadTool(bus, getService, state, readTracking);
-  registerEditTool(bus, getService, policy, state, readTracking);
-  registerWriteTool(bus, getService, policy, state, readTracking);
+  registerEditTool(bus, getService, policy, state, readTracking, approvalUi);
+  registerWriteTool(bus, getService, policy, state, readTracking, approvalUi);
   // lsp-rename / inspect 工具由 manager 的 onEnabled 回调注册，不在这里注册。
 }
 
@@ -954,6 +961,8 @@ export interface OpencodeFileToolOptions extends LspServiceOptions {
    * 来自 `personalExtensions.fileIoReadTracking`；缺省 true。
    */
   readTracking?: boolean;
+  /** 写保护与 lsp-rename 审批的交互模式，来自 `personalExtensions.approvalUi`；缺省 select。 */
+  approvalUi?: ApprovalUi;
   /**
    * 注入固定的 settings 来源（如测试指向必然不存在的路径以取默认配置）；
    * 缺省读用户 settings.json。
@@ -982,6 +991,7 @@ export function createOpencodeFileTools(
   const policy = options?.policy ?? createRequestPolicy(pi.events);
   const state = createReadsState();
   const readTracking = options?.readTracking ?? true;
+  const approvalUi = options?.approvalUi ?? "select";
   // 聚合入口注入自己的总线（与同入口其他模块共享）；独立入口自建一份。
   const bus = options?.bus ?? createToolRegistration(pi).bus;
 
@@ -993,12 +1003,14 @@ export function createOpencodeFileTools(
         policy,
         state,
         readTracking,
+        approvalUi,
       );
     },
 
     onLspEnabled(currentBus, service) {
       registerLspRenameTool(currentBus, service, {
         policy,
+        approvalUi,
         ...(readTracking && {
           recordReads: (applied: readonly AppliedFileEdit[]) =>
             recordReads(
@@ -1046,6 +1058,7 @@ export default function opencodeFileTools(
     ...options,
     bus: registration.bus,
     readTracking: registration.config.fileIoReadTracking,
+    approvalUi: registration.config.approvalUi,
   });
 
   pi.on("session_start", (_event, ctx) => {

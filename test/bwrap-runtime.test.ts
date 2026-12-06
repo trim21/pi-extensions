@@ -64,8 +64,9 @@ function setupRuntime(
   policy: RequestPolicy = createRequestPolicy(),
   config?: BwrapConfig,
   env?: Readonly<Record<string, string>>,
+  approvalUi: "select" | "confirm" = "select",
 ) {
-  const runtime = createBwrapRuntime(policy, config, env);
+  const runtime = createBwrapRuntime(policy, config, env, approvalUi);
   const pi = {
     getFlag: vi.fn(() => false),
     registerFlag: vi.fn(),
@@ -663,6 +664,78 @@ describe("BwrapRuntime", () => {
         }),
       ).rejects.toThrow(/User denied unsandboxed execution/);
       expect(abort).not.toHaveBeenCalled();
+    });
+
+    it("confirm 模式第一层只给放行/拒绝两选项，批准后直接执行", async () => {
+      const { runtime } = setupRuntime(createRequestPolicy(), undefined, undefined, "confirm");
+      runtime.setMode(process.cwd(), { fs: "workspace-write" });
+      const select = vi.fn(async (_title: string, options: string[]) => {
+        expect(options).toEqual([ALLOW_ONCE, DENY]);
+        return ALLOW_ONCE;
+      });
+      const result = await runtime.execute({
+        toolCallId: "test",
+        command: "printf confirmed",
+        requestFullAccess: true,
+        ctx: fullAccessContext({ select, input: vi.fn() }),
+      });
+      expect(result).toMatchObject({ exitCode: 0 });
+      expect(select).toHaveBeenCalledTimes(1);
+    });
+
+    it("confirm 模式拒绝后才展开完整动作列表", async () => {
+      const { runtime } = setupRuntime(createRequestPolicy(), undefined, undefined, "confirm");
+      runtime.setMode(process.cwd(), { fs: "workspace-write" });
+      const select = vi
+        .fn()
+        .mockResolvedValueOnce(DENY)
+        .mockImplementationOnce(async (_title: string, options: string[]) => {
+          expect(options).toEqual([ALLOW_ONCE, RUN_IN_SANDBOX, DENY, DENY_WITH_REASON, EDIT_RULES]);
+          return DENY;
+        });
+      const input = vi.fn();
+      await expect(
+        runtime.execute({
+          toolCallId: "test",
+          command: "printf should-not-run",
+          requestFullAccess: true,
+          ctx: fullAccessContext({ select, input }),
+        }),
+      ).rejects.toThrow(/User denied unsandboxed execution/);
+      expect(select).toHaveBeenCalledTimes(2);
+      expect(input).not.toHaveBeenCalled();
+    });
+
+    it("confirm 模式拒绝后仍可拒绝并附理由", async () => {
+      const { runtime } = setupRuntime(createRequestPolicy(), undefined, undefined, "confirm");
+      runtime.setMode(process.cwd(), { fs: "workspace-write" });
+      const select = vi.fn().mockResolvedValueOnce(DENY).mockResolvedValueOnce(DENY_WITH_REASON);
+      const input = vi.fn(async () => "too risky");
+      await expect(
+        runtime.execute({
+          toolCallId: "test",
+          command: "printf should-not-run",
+          requestFullAccess: true,
+          ctx: fullAccessContext({ select, input }),
+        }),
+      ).rejects.toThrow(/too risky/);
+    });
+
+    it("confirm 模式第一层取消仍是取消", async () => {
+      const { runtime } = setupRuntime(createRequestPolicy(), undefined, undefined, "confirm");
+      runtime.setMode(process.cwd(), { fs: "workspace-write" });
+      const select = vi.fn().mockResolvedValue(undefined);
+      const abort = vi.fn();
+      await expect(
+        runtime.execute({
+          toolCallId: "test",
+          command: "printf should-not-run",
+          requestFullAccess: true,
+          ctx: fullAccessContext({ select, input: vi.fn() }, abort),
+        }),
+      ).rejects.toThrow(/User denied the command execution/);
+      expect(abort).toHaveBeenCalled();
+      expect(select).toHaveBeenCalledTimes(1);
     });
 
     it("includes the typed reason when the user denies with reason", async () => {

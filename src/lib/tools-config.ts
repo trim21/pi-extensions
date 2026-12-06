@@ -7,6 +7,7 @@
  *     "fileIo": "claude-code",
  *     "fileIoByModel": [{ "models": ["glm-*"], "fileIo": "opencode" }],
  *     "fileIoReadTracking": false,
+ *     "approvalUi": "confirm",
  *     "disabledTools": ["talk-*", { "tools": ["web_*"], "models": ["gpt-*"] }],
  *     "enabledTools": [{ "tools": ["web_search"], "models": ["glm-*"] }],
  *     "codemodeOnlyTools": [{ "tools": ["read-github-*"], "models": ["glm-*"] }],
@@ -25,6 +26,9 @@
  * `fileIoReadTracking` 只控制文件 IO 工具集的 read-before-write 记账（已读快照、
  * 读后未变校验、`details.reads` 回放），不影响 `fileIo` / `fileIoByModel` 选哪套
  * 工具集。
+ *
+ * `approvalUi` 决定写保护与 bwrap 提权审批的交互模式：`"confirm"`（缺省）先做
+ * 两选项确认，拒绝后才追问理由或展开其余选项；`"select"` 一次列出全部动作。
  */
 
 import { readFileSync } from "node:fs";
@@ -42,8 +46,16 @@ import { parseWithSchema } from "./parse-with-schema.js";
 
 export const DEFAULT_FILE_IO: FileIoToolset = "claude-code";
 
+/** 审批对话框的交互模式，缺省 `confirm`。 */
+export const DEFAULT_APPROVAL_UI: ApprovalUi = "confirm";
+
 /** 文件 IO 工具集的取值。 */
 const fileIoSchema = Type.Union([Type.Literal("claude-code"), Type.Literal("opencode")]);
+
+/** 审批对话框模式的取值。 */
+const approvalUiSchema = Type.Union([Type.Literal("select"), Type.Literal("confirm")], {
+  default: DEFAULT_APPROVAL_UI,
+});
 
 /** `fileIoByModel` 的一条：命中 `models` 时改用 `fileIo` 那套工具集。 */
 const fileIoByModelEntrySchema = Type.Object({
@@ -71,6 +83,7 @@ const toolsConfigSchema = Type.Object({
   }),
   fileIoByModel: Type.Array(fileIoByModelEntrySchema, { default: [] }),
   fileIoReadTracking: Type.Boolean({ default: true }),
+  approvalUi: approvalUiSchema,
   disabledTools: Type.Array(toolRuleSchema, { default: [] }),
   enabledTools: Type.Array(toolRuleSchema, { default: [] }),
   codemodeOnlyTools: Type.Array(toolRuleSchema, { default: [] }),
@@ -87,6 +100,9 @@ type ToolsConfigSection = Static<typeof toolsConfigSchema>;
 // ── 类型 ─────────────────────────────────────────────────────────────────────
 
 export type FileIoToolset = "claude-code" | "opencode";
+
+/** 审批对话框的交互模式。 */
+export type ApprovalUi = "select" | "confirm";
 
 export type ToolRuleField = "disabledTools" | "enabledTools" | "codemodeOnlyTools";
 
@@ -108,6 +124,8 @@ export interface ToolsConfig {
   fileIoByModel: readonly FileIoByModelEntry[];
   /** 文件 IO 工具集是否维护 read-before-write 记账（已读快照、读后未变校验、details.reads 回放）。 */
   fileIoReadTracking: boolean;
+  /** 写保护与 bwrap 提权审批的交互模式。 */
+  approvalUi: ApprovalUi;
   disabledTools: readonly ToolPatternRule[];
   enabledTools: readonly ToolPatternRule[];
   /** 命中且声明了 `structuredSchema` 的工具只进 codemode、不交给 pi。 */
@@ -247,6 +265,7 @@ function toToolsConfig(section: ToolsConfigSection, warnings: readonly string[])
       fileIo: entry.fileIo,
     })),
     fileIoReadTracking: section.fileIoReadTracking,
+    approvalUi: section.approvalUi,
     disabledTools: section.disabledTools.map((entry) => toToolRule(entry)),
     enabledTools: section.enabledTools.map((entry) => toToolRule(entry)),
     codemodeOnlyTools: section.codemodeOnlyTools.map((entry) => toToolRule(entry)),
@@ -299,6 +318,16 @@ function parseTolerantly(
   );
   if (fileIoReadTracking !== undefined) {
     valid.fileIoReadTracking = fileIoReadTracking;
+  }
+
+  const approvalUi = parseField(
+    approvalUiSchema,
+    section.approvalUi,
+    `${source}.approvalUi`,
+    warnings,
+  );
+  if (approvalUi !== undefined) {
+    valid.approvalUi = approvalUi;
   }
 
   for (const field of ["disabledTools", "enabledTools", "codemodeOnlyTools"] as const) {

@@ -22,6 +22,7 @@ import {
   type LspServiceOptions,
 } from "./lsp/lsp.js";
 import { createRequestPolicy, type RequestPolicy } from "./request-policy.js";
+import type { ApprovalUi } from "./tools-config.js";
 
 export interface ToolServices {
   policy: RequestPolicy;
@@ -36,11 +37,18 @@ export interface ToolServicesOptions extends LspServiceOptions {
   sandbox?: BwrapConfig;
   /** 注入给 bash 命令的额外环境变量（`personalExtensions.shell.env`）。 */
   shellEnv?: Readonly<Record<string, string>>;
+  /** 提权审批的交互模式（`personalExtensions.approvalUi`）。 */
+  approvalUi?: ApprovalUi;
 }
 
 export function createToolServices(pi: ExtensionAPI, options?: ToolServicesOptions): ToolServices {
   const policy = createRequestPolicy(pi.events);
-  const runtime = createBwrapRuntime(policy, options?.sandbox, options?.shellEnv);
+  const runtime = createBwrapRuntime(
+    policy,
+    options?.sandbox,
+    options?.shellEnv,
+    options?.approvalUi,
+  );
   // 注册 /bwrap* 命令、沙箱系统提示与 session 生命周期钩子；固定沙箱
   // （子代理）不注册命令，见 BwrapRuntime.setup。
   runtime.setup(pi);

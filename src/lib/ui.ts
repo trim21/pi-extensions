@@ -15,6 +15,36 @@ export interface SelectAction {
   inputPrompt?: string;
 }
 
+/** 两选项确认的结果：`undefined` 表示对话框被关闭（Esc / 中止）。 */
+export type ApprovalVerdict = "approve" | "deny";
+
+export interface ConfirmApprovalOptions {
+  signal?: AbortSignal;
+  approveLabel: string;
+  denyLabel: string;
+}
+
+/**
+ * 两选项确认，用于审批对话框的快速路径。
+ *
+ * 不用 `ctx.ui.confirm` 是因为 pi 的 confirm 内部就是 `select(["Yes", "No"])`，
+ * 按 Esc 与选“No”同样返回 false，无法保留「取消」语义；这里用 select 让 Esc
+ * 返回 undefined，由调用方继续按 cancelled 处理。
+ */
+export async function confirmApproval(
+  title: string,
+  ui: Pick<ExtensionContext["ui"], "select">,
+  options: ConfirmApprovalOptions,
+): Promise<ApprovalVerdict | undefined> {
+  const choice = await ui.select(title, [options.approveLabel, options.denyLabel], {
+    signal: options.signal,
+  });
+  if (choice === undefined) {
+    return undefined;
+  }
+  return choice === options.approveLabel ? "approve" : "deny";
+}
+
 export type SelectActionResult =
   /** 普通动作（没有 `inputPrompt`）：直接返回选中的 label */
   | { label: string; prompted: false }

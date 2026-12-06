@@ -30,8 +30,9 @@ export interface ClaudeCodeToolsetOptions {
 /** claude-code 风格工具集的共享部件：入口与独立默认导出都从这里取。 */
 export function createClaudeCodeTools(pi: ExtensionAPI, options?: ClaudeCodeToolsetOptions) {
   const policy = options?.policy ?? createRequestPolicy(pi.events);
+  const config = readToolsConfig();
   const runtime =
-    options?.runtime ?? createBwrapRuntime(policy, undefined, readToolsConfig().shellEnv);
+    options?.runtime ?? createBwrapRuntime(policy, undefined, config.shellEnv, config.approvalUi);
   // 独立入口（不经 src/index.ts 的共享服务）要自己接上 bwrap 的会话钩子与 /bwrap* 命令。
   if (options?.runtime === undefined) {
     runtime.setup(pi);
@@ -40,6 +41,7 @@ export function createClaudeCodeTools(pi: ExtensionAPI, options?: ClaudeCodeTool
     policy,
     bus: options?.bus,
     manager: options?.manager,
+    approvalUi: config.approvalUi,
   });
 
   return {

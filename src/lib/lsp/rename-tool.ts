@@ -21,6 +21,7 @@ import { resolvePathArg } from "../path.js";
 import type { ToolPendant } from "../pendant.ts";
 import type { RequestPolicy } from "../request-policy.js";
 import type { ToolBus } from "../tool-bus.js";
+import type { ApprovalUi } from "../tools-config.js";
 import { guardWriteAccess } from "../write-guard.js";
 import { RenameNotPossibleError } from "./client.js";
 import type { LspService } from "./lsp.js";
@@ -40,6 +41,8 @@ export interface LspRenameOptions {
    * 持久化，供 session 恢复时重放。不跟踪已读状态的工具集不提供该 hook。
    */
   recordReads?: (applied: readonly AppliedFileEdit[]) => Promise<Record<string, unknown>>;
+  /** 审批对话框的交互模式，来自 `personalExtensions.approvalUi`；缺省 select。 */
+  approvalUi?: ApprovalUi;
 }
 
 const LSP_RENAME_PROMPT = readFileSync(
@@ -199,6 +202,7 @@ export function registerLspRenameTool(
           mutation: { contentOld: fileEdit.oldText, contentNew: fileEdit.newText },
           policy: options.policy,
           signal,
+          approvalUi: options.approvalUi,
         });
       }
 
