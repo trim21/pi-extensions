@@ -8,15 +8,18 @@
  * - 静态主体来自同目录 prompt.md（手写行为准则，衍生自 Claude Code 的
  *   system prompt，剥离了 tool 相关说明）；
  * - 动态部分（工具列表、工具 guideline、AGENTS.md 上下文、skills、日期、
- *   cwd、--append-system-prompt 内容）用 event.systemPromptOptions 程序化
+ *   --append-system-prompt 内容）用 event.systemPromptOptions 程序化
  *   拼装，渲染格式与 pi 默认 buildSystemPrompt 保持一致；工具 guideline 取自
  *   该事件的 toolGuidelines（按工具分组），全局 guideline 才在 promptGuidelines；
+ * - 项目内路径（skills 的 location、上下文文件的 path）按 cwd 相对化，cwd 外
+ *   保持绝对，保证同一项目在不同 worktree 下渲染结果一致；
  * - prompt.md 中的 {{tools}} {{guidelines}} {{project_context}} {{skills}}
- *   {{append}} {{date}} {{cwd}} 占位符决定每个动态块的位置；占位符被删掉时
+ *   {{append}} {{date}} 占位符决定每个动态块的位置；占位符被删掉时
  *   对应块追加到末尾。
  */
 
 import { readFileSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -105,14 +108,28 @@ export function formatGuidelines(
   return `## Guidelines\n\n${items.toSorted((a, b) => a.localeCompare(b)).join("\n\n")}`;
 }
 
+/**
+ * 渲染给模型看的路径：cwd 内用相对 cwd 的 POSIX 路径，cwd 外保持绝对，
+ * 使同一项目在不同 worktree 下得到相同文本。
+ */
+export function formatPromptPath(filePath: string, cwd: string): string {
+  const root = resolve(cwd);
+  const absolute = resolve(root, filePath);
+  const rel = relative(root, absolute);
+  const outside = rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+  return (outside ? absolute : rel).replaceAll("\\", "/");
+}
+
 /** 渲染 AGENTS.md 等上下文文件；为空时省略 */
 export function formatContextFiles(
   contextFiles: { path: string; content: string }[] | undefined,
+  cwd: string,
 ): string {
   if (!contextFiles || contextFiles.length === 0) {
     return "";
   }
   const inner = contextFiles
+    .map(({ path, content }) => ({ path: formatPromptPath(path, cwd), content }))
     .toSorted((a, b) => a.path.localeCompare(b.path))
     .map(
       ({ path, content }) =>
@@ -126,10 +143,11 @@ export function formatContextFiles(
  * 渲染 skills 的 <available_skills> 块，格式与 pi 的 formatSkillsForPrompt
  * 一致；disableModelInvocation 的 skill 不展示；为空时省略。
  */
-export function formatSkills(skills: SkillLike[] | undefined): string {
+export function formatSkills(skills: SkillLike[] | undefined, cwd: string): string {
   const visible = (skills ?? [])
     .filter((skill) => !skill.disableModelInvocation)
-    .toSorted((a, b) => a.name.localeCompare(b.name) || a.filePath.localeCompare(b.filePath));
+    .map((skill) => ({ ...skill, location: formatPromptPath(skill.filePath, cwd) }))
+    .toSorted((a, b) => a.name.localeCompare(b.name) || a.location.localeCompare(b.location));
   if (visible.length === 0) {
     return "";
   }
@@ -145,7 +163,7 @@ export function formatSkills(skills: SkillLike[] | undefined): string {
       "  <skill>",
       `    <name>${escapeXml(skill.name)}</name>`,
       `    <description>${escapeXml(skill.description)}</description>`,
-      `    <location>${escapeXml(skill.filePath)}</location>`,
+      `    <location>${escapeXml(skill.location)}</location>`,
       "  </skill>",
     );
   }
@@ -162,7 +180,6 @@ export interface DynamicBlocks {
   skills?: string;
   append?: string;
   date?: string;
-  cwd?: string;
 }
 
 /**
@@ -178,7 +195,6 @@ export function buildPrompt(staticText: string, blocks: DynamicBlocks): string {
     ["skills", blocks.skills ?? ""],
     ["append", blocks.append ?? ""],
     ["date", blocks.date ?? ""],
-    ["cwd", blocks.cwd ?? ""],
   ];
   for (const [key, value] of entries) {
     const token = `{{${key}}}`;
@@ -191,7 +207,7 @@ export function buildPrompt(staticText: string, blocks: DynamicBlocks): string {
   return prompt;
 }
 
-/** 生成完整 system prompt：静态主体 + 程序化拼装的动态块（含当前日期与 cwd） */
+/** 生成完整 system prompt：静态主体 + 程序化拼装的动态块（含当前日期） */
 export function buildSystemPromptText(promptMd: string, options: PromptInputs): string {
   const now = new Date();
   const date = [
@@ -206,11 +222,10 @@ export function buildSystemPromptText(promptMd: string, options: PromptInputs): 
       options.toolGuidelines,
       options.promptGuidelines,
     ),
-    projectContext: formatContextFiles(options.contextFiles),
-    skills: formatSkills(options.skills),
+    projectContext: formatContextFiles(options.contextFiles, options.cwd),
+    skills: formatSkills(options.skills, options.cwd),
     append: options.appendSystemPrompt,
     date,
-    cwd: options.cwd,
   });
 }
 

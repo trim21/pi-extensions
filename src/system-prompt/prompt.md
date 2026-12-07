@@ -65,5 +65,3 @@ In code: default to writing no comments. Never write multi-paragraph docstrings 
 {{project_context}}
 {{skills}}
 {{append}}
-
-Current working directory: {{cwd}}
