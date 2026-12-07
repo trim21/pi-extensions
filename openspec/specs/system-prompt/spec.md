@@ -32,17 +32,17 @@ system prompt 渲染 MUST 收集本次会话可用工具的 `promptGuidelines`�
 
 ### Requirement: 路径渲染与工作区无关
 
-system prompt MUST 以会话 cwd 为基准渲染项目内资源路径，使同一项目在不同 worktree 生成相同文本。位于 cwd 内的 skills 与上下文文件路径 MUST 渲染为相对 cwd 的 POSIX 路径；cwd 外的路径 MUST 保持绝对路径。渲染 MUST NOT 输出 cwd 自身的绝对路径。按渲染后的路径排序，同一组输入在不同 worktree 下 MUST 逐字节相同。
+system prompt MUST 以会话 cwd 为基准渲染项目内资源路径，使同一项目在不同 worktree 生成相同文本。位于 cwd 内的 skills 与上下文文件路径 MUST 渲染为以 `./` 开头、相对 cwd 的 POSIX 路径；cwd 外的路径 MUST 保持绝对路径。渲染 MUST NOT 输出 cwd 自身的绝对路径。按渲染后的路径排序，同一组输入在不同 worktree 下 MUST 逐字节相同。
 
-#### Scenario: cwd 内的 skill 渲染为相对路径
+#### Scenario: cwd 内的 skill 渲染为 ./ 相对路径
 
 - **WHEN** 会话 cwd 为 `/worktrees/a/proj`，某个 skill 文件为 `/worktrees/a/proj/.agents/skills/review/SKILL.md`
-- **THEN** 该 skill 的 `<location>` 为 `.agents/skills/review/SKILL.md`
+- **THEN** 该 skill 的 `<location>` 为 `./.agents/skills/review/SKILL.md`
 
-#### Scenario: cwd 内的上下文文件渲染为相对路径
+#### Scenario: cwd 内的上下文文件渲染为 ./ 相对路径
 
 - **WHEN** 会话 cwd 为 `/worktrees/a/proj`，上下文文件为 `/worktrees/a/proj/AGENTS.md`
-- **THEN** 该文件的 `<project_instructions path>` 为 `AGENTS.md`
+- **THEN** 该文件的 `<project_instructions path>` 为 `./AGENTS.md`
 
 #### Scenario: cwd 外的路径保持绝对
 

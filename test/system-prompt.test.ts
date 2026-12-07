@@ -108,7 +108,7 @@ describe("formatPromptPath", () => {
   it("renders paths inside cwd relative to it", () => {
     expect(
       formatPromptPath("/worktrees/a/proj/.agents/skills/review/SKILL.md", "/worktrees/a/proj"),
-    ).toBe(".agents/skills/review/SKILL.md");
+    ).toBe("./.agents/skills/review/SKILL.md");
   });
 
   it("keeps paths outside cwd absolute", () => {
@@ -118,7 +118,7 @@ describe("formatPromptPath", () => {
   });
 
   it("treats only real parent segments as outside cwd", () => {
-    expect(formatPromptPath("/worktrees/a/proj/..foo", "/worktrees/a/proj")).toBe("..foo");
+    expect(formatPromptPath("/worktrees/a/proj/..foo", "/worktrees/a/proj")).toBe("./..foo");
     expect(formatPromptPath("/worktrees/a/proj", "/worktrees/a/proj")).toBe("/worktrees/a/proj");
   });
 });
@@ -131,7 +131,7 @@ describe("formatContextFiles", () => {
     );
     expect(out).toContain("<project_context>");
     expect(out).toContain(
-      '<project_instructions path="AGENTS.md">\n# Rules\n\nBe nice.\n</project_instructions>',
+      '<project_instructions path="./AGENTS.md">\n# Rules\n\nBe nice.\n</project_instructions>',
     );
     expect(out).toContain("</project_context>");
   });
@@ -144,7 +144,7 @@ describe("formatContextFiles", () => {
       ],
       "/root",
     );
-    expect(out.indexOf("a/AGENTS.md")).toBeLessThan(out.indexOf("b/AGENTS.md"));
+    expect(out.indexOf("./a/AGENTS.md")).toBeLessThan(out.indexOf("./b/AGENTS.md"));
   });
 
   it("omits the block when empty", () => {
@@ -162,7 +162,7 @@ describe("formatSkills", () => {
     expect(out).toContain("<available_skills>");
     expect(out).toContain("<name>review</name>");
     expect(out).toContain("<description>Review a PR</description>");
-    expect(out).toContain("<location>review/SKILL.md</location>");
+    expect(out).toContain("<location>./review/SKILL.md</location>");
     expect(out).toContain("</available_skills>");
   });
 
@@ -193,8 +193,8 @@ describe("formatSkills", () => {
       ],
       "/",
     );
-    expect(out.indexOf("<location>r1</location>")).toBeLessThan(
-      out.indexOf("<location>r2</location>"),
+    expect(out.indexOf("<location>./r1</location>")).toBeLessThan(
+      out.indexOf("<location>./r2</location>"),
     );
     expect(out.indexOf("<name>read</name>")).toBeLessThan(out.indexOf("<name>write</name>"));
   });
@@ -262,7 +262,7 @@ describe("buildSystemPromptText", () => {
     expect(out).toContain("You are an expert coding assistant operating inside pi");
     expect(out).toContain("- bash: Run commands\n- read: Read files");
     expect(out).toContain("## Guidelines\n\nUse read for files");
-    expect(out).toContain('<project_instructions path="AGENTS.md">');
+    expect(out).toContain('<project_instructions path="./AGENTS.md">');
     expect(out).toContain("<location>/s/SKILL.md</location>");
     expect(out).toContain("<available_skills>");
     expect(out).toContain("extra");

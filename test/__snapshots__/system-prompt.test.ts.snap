@@ -73,12 +73,12 @@ In code: default to writing no comments. Never write multi-paragraph docstrings 
 
 Project-specific instructions and guidelines:
 
-<project_instructions path="/home/user/.pi/agent/AGENTS.md">
-user rules
+<project_instructions path="./AGENTS.md">
+project rules
 </project_instructions>
 
-<project_instructions path="AGENTS.md">
-project rules
+<project_instructions path="/home/user/.pi/agent/AGENTS.md">
+user rules
 </project_instructions>
 
 </project_context>
@@ -93,7 +93,7 @@ When a skill file references a relative path, resolve it against the skill direc
   <skill>
     <name>project-skill</name>
     <description>Project skill</description>
-    <location>.agents/skills/project-skill/SKILL.md</location>
+    <location>./.agents/skills/project-skill/SKILL.md</location>
   </skill>
   <skill>
     <name>user-skill</name>

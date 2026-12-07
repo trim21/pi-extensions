@@ -109,7 +109,7 @@ export function formatGuidelines(
 }
 
 /**
- * 渲染给模型看的路径：cwd 内用相对 cwd 的 POSIX 路径，cwd 外保持绝对，
+ * 渲染给模型看的路径：cwd 内用 `./` 开头的相对 POSIX 路径，cwd 外保持绝对，
  * 使同一项目在不同 worktree 下得到相同文本。
  */
 export function formatPromptPath(filePath: string, cwd: string): string {
@@ -117,7 +117,7 @@ export function formatPromptPath(filePath: string, cwd: string): string {
   const absolute = resolve(root, filePath);
   const rel = relative(root, absolute);
   const outside = rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
-  return (outside ? absolute : rel).replaceAll("\\", "/");
+  return (outside ? absolute : `./${rel}`).replaceAll("\\", "/");
 }
 
 /** 渲染 AGENTS.md 等上下文文件；为空时省略 */
