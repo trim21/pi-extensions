@@ -29,9 +29,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * 轮询等待条件成立。parcel 的 inotify 后端分块投递、CI 负载下块间隔可达数百毫秒，
  * 固定 sleep 会让迟到的块落在 stop() 之后被丢掉（历史 flaky 来源）。
+ * 超时抛错：静默返回会把「事件根本没到」伪装成下一条断言的值不符。
  */
-async function waitFor(predicate: () => boolean | Promise<boolean>): Promise<void> {
-  const timeoutMs = 3_000;
+async function waitFor(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs = 3_000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await predicate()) {
@@ -39,6 +42,7 @@ async function waitFor(predicate: () => boolean | Promise<boolean>): Promise<voi
     }
     await sleep(20);
   }
+  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
 }
 
 const itLinux = process.platform === "linux" ? it : it.skip;
@@ -213,7 +217,7 @@ describe("workspace watcher", () => {
     const dir = await mkdtemp(join(tmpdir(), "lsp-watcher-"));
     // 窗口要盖住分块投递的块间隔（本地实测 ~5ms / ~55ms，CI 上更慢）；写入也要并发，
     // 否则串行 await 会把 5 次写入拖过窗口边界，同一批洪峰分裂成两批。
-    const { watcher, batches } = await collect(dir, { debounceMs: 500, flushMs: 2_000 });
+    const { watcher, batches } = await collect(dir, { debounceMs: 1_000, flushMs: 3_000 });
     try {
       await Promise.all(
         Array.from({ length: 5 }, (_, i) => writeFile(join(dir, `f${i}.txt`), "x")),
@@ -227,7 +231,7 @@ describe("workspace watcher", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
+  }, 10_000);
 
   it("node_modules / .git 被忽略", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lsp-watcher-"));
@@ -393,8 +397,8 @@ describe("workspace watcher", () => {
     const { watcher, batches } = await collect(dir, {
       // 同「去抖合并成单批」：窗口要盖住分块投递的块间隔、写入并发、等待而非
       // 固定 sleep——否则同一批洪峰分裂成多个批次，截断次数也就不可预期。
-      debounceMs: 500,
-      flushMs: 2_000,
+      debounceMs: 1_000,
+      flushMs: 3_000,
       maxBatch: 3,
       onTruncated: () => {
         truncated += 1;
@@ -404,14 +408,14 @@ describe("workspace watcher", () => {
       await Promise.all(
         Array.from({ length: 10 }, (_, i) => writeFile(join(dir, `f${i}.txt`), "x")),
       );
-      await waitFor(() => truncated > 0);
+      await waitFor(() => truncated > 0, 8_000);
       await watcher.stop();
       expect(truncated).toBe(1);
       expect(batches.flat()).toHaveLength(3);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   it("常见缓存 / 工具产物目录被忽略，out / bin / obj 不忽略", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lsp-watcher-"));

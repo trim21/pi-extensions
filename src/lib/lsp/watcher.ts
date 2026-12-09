@@ -4,6 +4,7 @@
  * - 事件源用 @parcel/watcher（原生实现，Linux 正确管理 inotify 生命周期，
  *   忽略目录不建 watch，事件已区分 create / update / delete），
  *   映射为 LSP 的 created / changed / deleted；
+ * - resolve 前等订阅就绪：返回后发生的事件不会因监听尚未挂载而丢失；
  * - parcel 不报告目标是否目录：非删除事件用 lstat 学习已知目录集合并丢弃
  *   目录事件；删除事件据此标记 isDirectory，由上层对驻留文档补 deleted；
  * - 尾部去抖（缺省 300ms）合并短时洪峰，最长 flushMs（缺省 1s）强制清批；
@@ -516,22 +517,26 @@ export function watchWorkspace(
   const started = startSubscription();
 
   // 目录不存在 / 无权限等启动期问题在这里暴露，让调用方可以降级
-  return lstat(dir).then(() => ({
-    async stop(): Promise<void> {
-      stopped = true;
-      clearTimers();
-      stopPolling();
-      await stopChildSubscriptions();
-      if (subscription) {
-        try {
-          await subscription.unsubscribe();
-        } catch {
-          // 订阅已失败或重复 stop
+  return lstat(dir).then(async () => {
+    // resolve 即代表订阅已就绪：parcel 不补发订阅前已存在的文件，就绪前的事件会永久丢失
+    await started;
+    return {
+      async stop(): Promise<void> {
+        stopped = true;
+        clearTimers();
+        stopPolling();
+        await stopChildSubscriptions();
+        if (subscription) {
+          try {
+            await subscription.unsubscribe();
+          } catch {
+            // 订阅已失败或重复 stop
+          }
+          subscription = undefined;
         }
-        subscription = undefined;
-      }
-      await started;
-      await removeSnapshot();
-    },
-  }));
+        await started;
+        await removeSnapshot();
+      },
+    };
+  });
 }
