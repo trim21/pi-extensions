@@ -1,13 +1,13 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 import type { LspServerAdapter } from "../src/lib/lsp/adapter.js";
 import { spawnProcess } from "../src/lib/lsp/launch.js";
 import { createLspService } from "../src/lib/lsp/lsp.js";
+import { it } from "./temp-dirs.js";
 
 const fixture = fileURLToPath(new URL("fixtures/mock-lsp-server.mjs", import.meta.url));
 
@@ -30,8 +30,8 @@ function countingAdapter(
 }
 
 describe("LSP stop/start/reload", () => {
-  it("stop disables spawning, start re-enables it", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("stop disables spawning, start re-enables it", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const { adapter, spawns } = countingAdapter("pyright");
     const service = createLspService([adapter], join(dir, "no-global.json"));
@@ -59,8 +59,8 @@ describe("LSP stop/start/reload", () => {
     await service.shutdownAll();
   });
 
-  it("reload restarts only the named server", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reload restarts only the named server", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const pyright = countingAdapter("pyright");
     const ruff = countingAdapter("ruff");
@@ -89,8 +89,8 @@ describe("LSP stop/start/reload", () => {
     await service.shutdownAll();
   });
 
-  it("reload restarts every root of a multi-root server", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reload restarts every root of a multi-root server", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     const a = join(dir, "packages", "a");
     const b = join(dir, "packages", "b");
     await mkdir(a, { recursive: true });
@@ -129,8 +129,8 @@ describe("LSP stop/start/reload", () => {
     }
   });
 
-  it("reload leaves servers that were not running lazy", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reload leaves servers that were not running lazy", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const pyright = countingAdapter("pyright");
     // ruff 只匹配 .ts：触碰 .py 文件时它不会启动
@@ -149,8 +149,8 @@ describe("LSP stop/start/reload", () => {
     await service.shutdownAll();
   });
 
-  it("reload clears the broken set so failed servers can retry", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reload clears the broken set so failed servers can retry", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     let fail = true;
     const adapter: LspServerAdapter = {
@@ -177,8 +177,8 @@ describe("LSP stop/start/reload", () => {
     await service.shutdownAll();
   });
 
-  it("reloadAll restarts every server and re-reads config", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reloadAll restarts every server and re-reads config", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const globalFile = join(dir, "global.json");
     await writeFile(globalFile, JSON.stringify({ disabled: ["a", "b"] }));
@@ -205,8 +205,8 @@ describe("LSP stop/start/reload", () => {
     await service.shutdownAll();
   });
 
-  it("reloadAll immediately restarts running servers without a tool call", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reloadAll immediately restarts running servers without a tool call", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const a = countingAdapter("a");
     const b = countingAdapter("b");
@@ -225,8 +225,8 @@ describe("LSP stop/start/reload", () => {
     await service.shutdownAll();
   });
 
-  it("reloadAll respawns from the new config: removed servers stay down", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reloadAll respawns from the new config: removed servers stay down", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const globalFile = join(dir, "global.json");
     await writeFile(globalFile, JSON.stringify({}));
@@ -248,8 +248,8 @@ describe("LSP stop/start/reload", () => {
     await service.shutdownAll();
   });
 
-  it("reloadAll re-enables LSP after stop", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-commands-"));
+  it("reloadAll re-enables LSP after stop", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-commands-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const a = countingAdapter("a");
     const service = createLspService([a.adapter], join(dir, "no-global.json"));

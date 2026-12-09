@@ -2,14 +2,15 @@
 // 本 agent 后续 pull 诊断是否仍拿到旧结果。
 // 需要 gopls 与 go 工具链在 PATH；二进制缺失时整组跳过。
 // 服务器定义写进临时项目的 .pi/lsp.json，不依赖全局 ~/.pi/agent/lsp.json。
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import claudeCodeFileTools from "../src/claude-code/files.js";
 import { which } from "../src/lib/lsp/bin.js";
+import { it, type TempDirs } from "./temp-dirs.js";
 
 const hasGopls = which("gopls") !== undefined;
 
@@ -106,8 +107,8 @@ const SERVERS = {
   },
 };
 
-async function setupProject() {
-  const directory = await mkdtemp(join(tmpdir(), "cc-lsp-e2e-gopls-"));
+async function setupProject(tempDirs: TempDirs) {
+  const directory = await tempDirs.create("cc-lsp-e2e-gopls-");
   await writeFile(join(directory, "go.mod"), "module e2e\n\ngo 1.24\n");
   await mkdir(join(directory, ".pi"), { recursive: true });
   await writeFile(
@@ -123,8 +124,8 @@ async function setupProject() {
 describe.concurrent("cc Edit/Write + real gopls LSP", () => {
   it.runIf(hasGopls)(
     "外部修正被依赖文件后，Edit 上层文件的诊断反映新磁盘状态",
-    async () => {
-      const { directory } = await setupProject();
+    async ({ tempDirs }) => {
+      const { directory } = await setupProject(tempDirs);
       const libPath = join(directory, "lib.go");
       const mainPath = join(directory, "main.go");
       await writeFile(
@@ -175,8 +176,8 @@ describe.concurrent("cc Edit/Write + real gopls LSP", () => {
 
   it.runIf(hasGopls)(
     "文件自身被外部改写修正（git pull 覆盖）后，后续 Write 不报旧错误",
-    async () => {
-      const { directory } = await setupProject();
+    async ({ tempDirs }) => {
+      const { directory } = await setupProject(tempDirs);
       const mainPath = join(directory, "main.go");
       await writeFile(
         mainPath,

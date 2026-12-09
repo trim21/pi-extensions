@@ -2,15 +2,16 @@
 // 修正错误后，本 agent 后续 pull 诊断是否仍拿到旧结果。
 // 需要 typescript-language-server 在 PATH；二进制缺失时整组跳过。
 // 服务器定义写进临时项目的 .pi/lsp.json，不依赖全局 ~/.pi/agent/lsp.json。
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import claudeCodeFileTools from "../src/claude-code/files.js";
 import { which } from "../src/lib/lsp/bin.js";
+import { it, type TempDirs } from "./temp-dirs.js";
 
 const hasTls = which("typescript-language-server") !== undefined;
 
@@ -124,8 +125,8 @@ const SERVERS = {
   },
 };
 
-async function setupProject() {
-  const directory = await mkdtemp(join(tmpdir(), "cc-lsp-e2e-tsls-"));
+async function setupProject(tempDirs: TempDirs) {
+  const directory = await tempDirs.create("cc-lsp-e2e-tsls-");
   // root marker + tsconfig，避免 tsserver 把临时目录之外的文件当项目根
   await writeFile(join(directory, "package.json"), JSON.stringify({ name: "e2e" }));
   await writeFile(join(directory, "pnpm-lock.yaml"), "");
@@ -147,8 +148,8 @@ async function setupProject() {
 describe.concurrent("cc Edit/Write + real typescript-language-server LSP", () => {
   it.runIf(hasTls)(
     "外部修正被依赖文件后，Edit 上层文件的诊断反映新磁盘状态",
-    async () => {
-      const { directory } = await setupProject();
+    async ({ tempDirs }) => {
+      const { directory } = await setupProject(tempDirs);
       const libPath = join(directory, "lib.ts");
       const mainPath = join(directory, "main.ts");
       await writeFile(
@@ -206,8 +207,8 @@ describe.concurrent("cc Edit/Write + real typescript-language-server LSP", () =>
 
   it.runIf(hasTls)(
     "文件自身被外部改写修正（git pull 覆盖）后，后续 Write 不报旧错误",
-    async () => {
-      const { directory } = await setupProject();
+    async ({ tempDirs }) => {
+      const { directory } = await setupProject(tempDirs);
       const mainPath = join(directory, "main.ts");
       await writeFile(mainPath, 'const x: number = "not a number";\n');
       const { tools, emitSessionStart } = loadFileTools();

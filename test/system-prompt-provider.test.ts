@@ -2,10 +2,9 @@
  * 端到端：起一个假的 OpenAI 兼容服务端，让 pi 用真实会话（真实扩展链、真实
  * prompt 组装、真实序列化）去请求它，断言真正发到 wire 上的 system prompt。
  */
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -15,12 +14,13 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 import systemPromptExtension from "../src/system-prompt/index.js";
 import magicContextSectionsExtension, {
   MAGIC_CONTEXT_BLOCK,
 } from "./fixtures/magic-context-sections.js";
+import { it, type TempDirs } from "./temp-dirs.js";
 
 interface WireMessage {
   role: string;
@@ -103,9 +103,9 @@ async function startFakeProvider() {
   };
 }
 
-async function runPrompts(port: number, prompts: string[]): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), "pi-prompt-cwd-"));
-  const agentDir = await mkdtemp(join(tmpdir(), "pi-prompt-agent-"));
+async function runPrompts(tempDirs: TempDirs, port: number, prompts: string[]): Promise<string> {
+  const cwd = await tempDirs.create("pi-prompt-cwd-");
+  const agentDir = await tempDirs.create("pi-prompt-agent-");
   await writeFile(
     join(agentDir, "models.json"),
     JSON.stringify({
@@ -166,10 +166,10 @@ function systemPromptOf(request: RecordedRequest): string {
 }
 
 describe("system prompt on the wire", () => {
-  it("sends the magic-context section and no cwd section", async () => {
+  it("sends the magic-context section and no cwd section", async ({ tempDirs }) => {
     const provider = await startFakeProvider();
     try {
-      const cwd = await runPrompts(provider.port, ["hello"]);
+      const cwd = await runPrompts(tempDirs, provider.port, ["hello"]);
       expect(provider.requests).toHaveLength(1);
 
       const systemPrompt = systemPromptOf(provider.requests[0]);
@@ -182,10 +182,10 @@ describe("system prompt on the wire", () => {
     }
   }, 30_000);
 
-  it("keeps the system prompt byte-identical across turns", async () => {
+  it("keeps the system prompt byte-identical across turns", async ({ tempDirs }) => {
     const provider = await startFakeProvider();
     try {
-      await runPrompts(provider.port, ["hello", "again"]);
+      await runPrompts(tempDirs, provider.port, ["hello", "again"]);
       expect(provider.requests).toHaveLength(2);
 
       const first = systemPromptOf(provider.requests[0]);

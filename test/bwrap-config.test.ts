@@ -1,21 +1,21 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 import { completeBwrapConfig, loadBwrapConfig } from "../src/bwrap/core.js";
+import { it, type TempDirs } from "./temp-dirs.js";
 
-async function configPaths() {
-  const directory = await mkdtemp(join(tmpdir(), "bwrap-config-"));
+async function configPaths(tempDirs: TempDirs) {
+  const directory = await tempDirs.create("bwrap-config-");
   const global = join(directory, "global.json");
   const project = join(directory, "project.json");
   return { directory, global, project };
 }
 
 describe("loadBwrapConfig", () => {
-  it("validates file overrides before merging defaults", async () => {
-    const { directory, global, project } = await configPaths();
+  it("validates file overrides before merging defaults", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
     await writeFile(
       global,
       JSON.stringify({
@@ -38,8 +38,8 @@ describe("loadBwrapConfig", () => {
     });
   });
 
-  it("raises for malformed JSON", async () => {
-    const { directory, global, project } = await configPaths();
+  it("raises for malformed JSON", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
     await writeFile(global, "{");
 
     expect(() => loadBwrapConfig(directory, { global, project })).toThrow(
@@ -47,8 +47,8 @@ describe("loadBwrapConfig", () => {
     );
   });
 
-  it("raises for an invalid mode with the field path", async () => {
-    const { directory, global, project } = await configPaths();
+  it("raises for an invalid mode with the field path", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
     await writeFile(global, JSON.stringify({ fs: { mode: "unsafe" } }));
 
     const load = () => loadBwrapConfig(directory, { global, project });
@@ -56,8 +56,8 @@ describe("loadBwrapConfig", () => {
     expect(load).toThrow(/\/fs\/mode: /);
   });
 
-  it("raises for an invalid array member with the field path", async () => {
-    const { directory, global, project } = await configPaths();
+  it("raises for an invalid array member with the field path", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
     await writeFile(project, JSON.stringify({ extraArgs: ["--bind", 42] }));
 
     const load = () => loadBwrapConfig(directory, { global, project });
@@ -65,8 +65,8 @@ describe("loadBwrapConfig", () => {
     expect(load).toThrow(/\/extraArgs\/1: /);
   });
 
-  it("raises for an invalid allowlist entry with the file path", async () => {
-    const { directory, global, project } = await configPaths();
+  it("raises for an invalid allowlist entry with the file path", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
     await writeFile(
       project,
       JSON.stringify({ network: { mode: "limited", allowlist: ["fe80::abc"] } }),
@@ -83,8 +83,8 @@ describe("loadBwrapConfig", () => {
     ).toThrow(/\[2001:db8::1\]:443/);
   });
 
-  it("ignores unknown configuration properties", async () => {
-    const { directory, global, project } = await configPaths();
+  it("ignores unknown configuration properties", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
     await writeFile(
       project,
       JSON.stringify({
@@ -106,8 +106,8 @@ describe("loadBwrapConfig", () => {
     });
   });
 
-  it("tolerates unknown fields inside approval rules", async () => {
-    const { directory, global, project } = await configPaths();
+  it("tolerates unknown fields inside approval rules", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
     await writeFile(
       project,
       JSON.stringify({

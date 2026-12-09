@@ -8,11 +8,10 @@
  * 探测不通过则整组跳过（macOS、无 bubblewrap 或受限 CI 环境不应报假失败）。
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import { type BwrapConfigFile, findBwrap } from "../src/bwrap/core.js";
 import { type BwrapInvocation, invocationArgv } from "../src/bwrap/exec.js";
@@ -23,9 +22,10 @@ import {
   runInSandbox,
   runSandboxCommand,
 } from "../src/bwrap/sandbox.js";
+import { it, type TempDirs } from "./temp-dirs.js";
 
-function workspace(): string {
-  return mkdtempSync(join(tmpdir(), "bwrap-sandbox-"));
+function workspace(tempDirs: TempDirs): string {
+  return tempDirs.createSync("bwrap-sandbox-");
 }
 
 /** 写一份配置文件并返回路径（字段缺省由 core 的默认值补齐）。 */
@@ -67,8 +67,8 @@ function bwrapUsable(): boolean {
 const sandbox = bwrapUsable();
 
 describe("loadSandboxConfig", () => {
-  it("只读显式配置文件，并把 '.' 归一化成绝对工作区", () => {
-    const directory = workspace();
+  it("只读显式配置文件，并把 '.' 归一化成绝对工作区", ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const file = config(directory, {
       fs: {
         mode: "workspace-write",
@@ -86,8 +86,8 @@ describe("loadSandboxConfig", () => {
     expect(strategy.denyPaths).toEqual(["/etc/shadow"]);
   });
 
-  it("fsMode / networkMode 参数覆盖配置文件", () => {
-    const directory = workspace();
+  it("fsMode / networkMode 参数覆盖配置文件", ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const file = config(directory, { fs: { mode: "readonly" } });
 
     expect(loadSandboxConfig({ workspace: directory, configPath: file }).fs).toBe("readonly");
@@ -99,8 +99,8 @@ describe("loadSandboxConfig", () => {
     ).toBe("limited");
   });
 
-  it("显式配置文件不存在时直接报错，不静默回落到默认值", () => {
-    const directory = workspace();
+  it("显式配置文件不存在时直接报错，不静默回落到默认值", ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
 
     expect(() =>
       loadSandboxConfig({ workspace: directory, configPath: join(directory, "missing.json") }),
@@ -109,8 +109,8 @@ describe("loadSandboxConfig", () => {
 });
 
 describe("previewSandboxCommand", () => {
-  it("workspace-write：绑定工作区、禁网、命令落在 shell -lc 尾部", async () => {
-    const directory = workspace();
+  it("workspace-write：绑定工作区、禁网、命令落在 shell -lc 尾部", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, { fs: { mode: "workspace-write" } }),
@@ -134,8 +134,8 @@ describe("previewSandboxCommand", () => {
     ]);
   });
 
-  it("干净环境只带 5 个变量，不继承父进程 PATH", async () => {
-    const directory = workspace();
+  it("干净环境只带 5 个变量，不继承父进程 PATH", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, { fs: { mode: "workspace-write" } }),
@@ -150,8 +150,8 @@ describe("previewSandboxCommand", () => {
     expect(preview.env.PATH).toBe("/usr/local/bin:/usr/bin:/bin");
   });
 
-  it("shell.env 合并进预览环境，同名变量以配置为准", async () => {
-    const directory = workspace();
+  it("shell.env 合并进预览环境，同名变量以配置为准", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, { fs: { mode: "workspace-write" } }),
@@ -168,8 +168,8 @@ describe("previewSandboxCommand", () => {
     expect(preview.env.PATH).toBe("/usr/local/bin:/usr/bin:/bin");
   });
 
-  it("network limited：命令包在 nsenter 之内", async () => {
-    const directory = workspace();
+  it("network limited：命令包在 nsenter 之内", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, {
@@ -202,8 +202,8 @@ describe("previewSandboxCommand", () => {
 });
 
 describe("runInSandbox（不经 bwrap）", () => {
-  it("unsandboxed 走本地执行：流式输出与退出码", async () => {
-    const directory = workspace();
+  it("unsandboxed 走本地执行：流式输出与退出码", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, { fs: { mode: "readonly" } }),
@@ -223,9 +223,9 @@ describe("runInSandbox（不经 bwrap）", () => {
     expect(result.exitCode).toBe(7);
   });
 
-  it("unsandboxed 走登录 shell：profile 导出的变量对命令可见", async () => {
-    const directory = workspace();
-    const home = workspace();
+  it("unsandboxed 走登录 shell：profile 导出的变量对命令可见", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
+    const home = workspace(tempDirs);
     writeFileSync(join(home, ".bash_profile"), "export LOGIN_MARKER=from-profile\n");
     const originalHome = process.env.HOME;
     process.env.HOME = home;
@@ -251,9 +251,9 @@ describe("runInSandbox（不经 bwrap）", () => {
     }
   });
 
-  it("unsandboxed 不继承父进程环境与 PATH", async () => {
-    const directory = workspace();
-    const fakeBin = workspace();
+  it("unsandboxed 不继承父进程环境与 PATH", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
+    const fakeBin = workspace(tempDirs);
     const originalPath = process.env.PATH;
     const originalSecret = process.env.PI_TEST_SECRET;
     process.env.PI_TEST_SECRET = "leak";
@@ -287,8 +287,8 @@ describe("runInSandbox（不经 bwrap）", () => {
     }
   });
 
-  it("unsandboxed 路径同样注入额外环境变量", async () => {
-    const directory = workspace();
+  it("unsandboxed 路径同样注入额外环境变量", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, { fs: { mode: "readonly" } }),
@@ -309,8 +309,8 @@ describe("runInSandbox（不经 bwrap）", () => {
     expect(output).toBe("true");
   });
 
-  it("fs 与 network 均 allow-all 时无需显式 unsandboxed 即可执行", async () => {
-    const directory = workspace();
+  it("fs 与 network 均 allow-all 时无需显式 unsandboxed 即可执行", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     let output = "";
 
     const result = await runSandboxCommand({
@@ -326,8 +326,8 @@ describe("runInSandbox（不经 bwrap）", () => {
     expect(output).toContain("allow-all");
   });
 
-  it("超时抛出 TimeoutError", async () => {
-    const directory = workspace();
+  it("超时抛出 TimeoutError", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
 
     await expect(
       runInSandbox(
@@ -351,8 +351,8 @@ describe("runInSandbox（不经 bwrap）", () => {
 });
 
 describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
-  it("workspace-write：工作区可写，输出与退出码回传", async () => {
-    const directory = workspace();
+  it("workspace-write：工作区可写，输出与退出码回传", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     let output = "";
 
     const result = await runSandboxCommand({
@@ -369,8 +369,8 @@ describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
     expect(readFileSync(join(directory, "note.txt"), "utf8")).toBe("written");
   }, 60000);
 
-  it("沙箱内命令拿到注入的环境变量", async () => {
-    const directory = workspace();
+  it("沙箱内命令拿到注入的环境变量", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     let output = "";
 
     const result = await runInSandbox(
@@ -392,8 +392,8 @@ describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
     expect(output).toBe("true");
   }, 60000);
 
-  it("两条路径的探针环境逐项相同", async () => {
-    const directory = workspace();
+  it("两条路径的探针环境逐项相同", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, { fs: { mode: "workspace-write", writablePaths: ["."] } }),
@@ -401,7 +401,7 @@ describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
     // 临时 HOME 隔离机器自己的 profile：两条路径读到的 profile 相同，剩下的差异只能来自
     // 执行层。机器 profile 里按「能否写盘 / 能否联网」分支的 hook 会在沙箱里走另一条路，
     // 那不是执行层行为。
-    const home = workspace();
+    const home = workspace(tempDirs);
     writeFileSync(join(home, ".bash_profile"), "export LOGIN_MARKER=1\n");
     const originalHome = process.env.HOME;
     const originalParentOnly = process.env.PI_TEST_PARENT_ONLY;
@@ -469,8 +469,8 @@ describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
     }
   }, 60000);
 
-  it("readonly：读得到宿主文件，写不进去", async () => {
-    const directory = workspace();
+  it("readonly：读得到宿主文件，写不进去", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const readable = join(directory, "exists.txt");
     writeFileSync(readable, "host-content");
     const configPath = config(directory, {
@@ -498,9 +498,9 @@ describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
     expect(() => readFileSync(join(directory, "nope.txt"), "utf8")).toThrow();
   }, 60000);
 
-  it("workspace-write 下宿主工作区之外的路径仍然只读", async () => {
-    const directory = workspace();
-    const outside = workspace();
+  it("workspace-write 下宿主工作区之外的路径仍然只读", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
+    const outside = workspace(tempDirs);
 
     const result = await runSandboxCommand({
       workspace: directory,
@@ -513,8 +513,10 @@ describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
     expect(() => readFileSync(join(outside, "nope.txt"), "utf8")).toThrow();
   }, 60000);
 
-  it("含绝对 symlink 组件的可写路径仍能挂载并写入（bwrap 不跟随挂载点路径里的 symlink）", async () => {
-    const directory = workspace();
+  it("含绝对 symlink 组件的可写路径仍能挂载并写入（bwrap 不跟随挂载点路径里的 symlink）", async ({
+    tempDirs,
+  }) => {
+    const directory = workspace(tempDirs);
     const target = join(directory, "real-target", "data");
     mkdirSync(target, { recursive: true });
     symlinkSync(join(directory, "real-target"), join(directory, "link"));
@@ -588,8 +590,8 @@ function fakeBwrap(directory: string): string {
 }
 
 describe("命令行预览与实际执行一致", () => {
-  it("直接执行路径：spawn 的 argv 与预览逐项相同", async () => {
-    const directory = workspace();
+  it("直接执行路径：spawn 的 argv 与预览逐项相同", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const strategy = loadSandboxConfig({
       workspace: directory,
       configPath: config(directory, {
@@ -616,8 +618,8 @@ describe("命令行预览与实际执行一致", () => {
     expect(output.trim().split("\n")).toEqual(preview.argv);
   }, 30000);
 
-  it("启动失败立即结束，不残留超时定时器", async () => {
-    const directory = workspace();
+  it("启动失败立即结束，不残留超时定时器", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
     const notExecutable = join(directory, "not-executable");
     writeFileSync(notExecutable, "not a program");
     const strategy = loadSandboxConfig({

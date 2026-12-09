@@ -4,14 +4,15 @@
 // 二进制缺失时整组跳过（本地无工具时测试仍可运行）。
 // 服务器定义写进临时项目的 .pi/lsp.json，不依赖全局 ~/.pi/agent/lsp.json：
 // 生效的 servers 只来自用户配置，缺 servers 时 adapter 为空、拿不到任何诊断。
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import claudeCodeFileTools from "../src/claude-code/files.js";
 import { which } from "../src/lib/lsp/bin.js";
+import { it, type TempDirs } from "./temp-dirs.js";
 
 const hasPyright = which("pyright-langserver") !== undefined;
 const hasRuff = which("ruff") !== undefined;
@@ -115,8 +116,12 @@ const SERVERS = {
   },
 };
 
-async function setupProject(disabled: string[] = [], maxOpenDocuments?: number) {
-  const directory = await mkdtemp(join(tmpdir(), "cc-lsp-e2e-"));
+async function setupProject(
+  tempDirs: TempDirs,
+  disabled: string[] = [],
+  maxOpenDocuments?: number,
+) {
+  const directory = await tempDirs.create("cc-lsp-e2e-");
   // pyright 与 ruff 的 root marker；放宽诊断等待时间避免首次启动超时
   await writeFile(join(directory, "pyproject.toml"), "[tool.ruff]\n");
   await mkdir(join(directory, ".pi"), { recursive: true });
@@ -149,8 +154,8 @@ async function setupProject(disabled: string[] = [], maxOpenDocuments?: number) 
 describe.concurrent("cc Edit + real pyright/ruff LSP", () => {
   it.runIf(hasPyright && hasRuff)(
     "reports pyright and ruff errors introduced by Edit",
-    async () => {
-      const { directory, filePath } = await setupProject();
+    async ({ tempDirs }) => {
+      const { directory, filePath } = await setupProject(tempDirs);
 
       const { tools, emitSessionStart } = loadFileTools();
       await emitSessionStart(directory);
@@ -178,8 +183,8 @@ describe.concurrent("cc Edit + real pyright/ruff LSP", () => {
 
   it.runIf(hasRuff)(
     "does not report diagnostics when Edit leaves the file clean (ruff only)",
-    async () => {
-      const { directory, filePath } = await setupProject(["pyright"]);
+    async ({ tempDirs }) => {
+      const { directory, filePath } = await setupProject(tempDirs, ["pyright"]);
 
       const { tools, emitSessionStart } = loadFileTools();
       await emitSessionStart(directory);
@@ -218,8 +223,8 @@ describe.concurrent("cc Edit + real pyright/ruff LSP", () => {
 
   it.runIf(hasRuff)(
     "does not report stale diagnostics on a later Write after the error is fixed",
-    async () => {
-      const { directory, filePath } = await setupProject(["pyright"]);
+    async ({ tempDirs }) => {
+      const { directory, filePath } = await setupProject(tempDirs, ["pyright"]);
 
       const { tools, emitSessionStart } = loadFileTools();
       await emitSessionStart(directory);
@@ -261,8 +266,8 @@ describe.concurrent("cc Edit + real pyright/ruff LSP", () => {
 
   it.runIf(hasRuff)(
     "连续 edit 超过 maxOpenDocuments 个文件后，每个 Edit 仍包含其自身诊断",
-    async () => {
-      const { directory } = await setupProject(["pyright"], 2);
+    async ({ tempDirs }) => {
+      const { directory } = await setupProject(tempDirs, ["pyright"], 2);
       const { tools, emitSessionStart } = loadFileTools();
       await emitSessionStart(directory);
       const ctx = context(directory);
@@ -290,8 +295,8 @@ describe.concurrent("cc Edit + real pyright/ruff LSP", () => {
 
   it.runIf(hasPyright)(
     "外部改写被依赖文件后，Edit 上层文件的诊断反映新磁盘状态",
-    async () => {
-      const { directory } = await setupProject(["ruff"]);
+    async ({ tempDirs }) => {
+      const { directory } = await setupProject(tempDirs, ["ruff"]);
       const libPath = join(directory, "lib.py");
       const mainPath = join(directory, "main.py");
       await writeFile(libPath, 'def greet(name: str) -> str:\n    return f"hi {name}"\n');

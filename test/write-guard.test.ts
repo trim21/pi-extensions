@@ -14,7 +14,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createRequestPolicy, type RequestPolicy } from "../src/lib/request-policy.js";
 import {
@@ -47,9 +47,12 @@ beforeEach(async () => {
   await writeFile(INSIDE, "in\n", "utf8");
 });
 
+afterEach(async () => {
+  await rm(WS_DIR, { recursive: true, force: true });
+});
+
 afterAll(async () => {
   await rm(SNAPSHOT_DIR, { recursive: true, force: true });
-  await rm(WS_DIR, { recursive: true, force: true });
   await rm(OUTSIDE, { force: true });
   await rm(TMP_FILE, { force: true });
 });

@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import type { AftProjectTransport } from "@cortexkit/aft-bridge";
@@ -8,7 +8,7 @@ import type {
   ExtensionToolContext,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, vi } from "vitest";
 
 import { type AftState, callAftTool } from "../src/aft/bridge.js";
 import {
@@ -22,6 +22,7 @@ import {
 } from "../src/aft/tools.js";
 import { resolvePathArg } from "../src/lib/path.js";
 import type { ToolBus } from "../src/lib/tool-bus.js";
+import { it } from "./temp-dirs.js";
 
 vi.mock("../src/aft/bridge.js", () => ({
   callAftTool: vi.fn(),
@@ -164,8 +165,8 @@ describe("aft_outline 路径转发", () => {
     return call?.[2] ?? {};
   }
 
-  it("把相对目录 target 解析成会话工作目录下的绝对路径", async () => {
-    const sessionCwd = await mkdtemp(join(tmpdir(), "aft-outline-"));
+  it("把相对目录 target 解析成会话工作目录下的绝对路径", async ({ tempDirs }) => {
+    const sessionCwd = await tempDirs.create("aft-outline-");
     await mkdir(join(sessionCwd, "pkg"));
 
     const args = await forwardOutline({ target: "pkg", files: true }, sessionCwd);
@@ -174,8 +175,8 @@ describe("aft_outline 路径转发", () => {
     expect(args.files).toBe(true);
   });
 
-  it("未指定 files 而 target 是目录时，同样转发绝对路径", async () => {
-    const sessionCwd = await mkdtemp(join(tmpdir(), "aft-outline-"));
+  it("未指定 files 而 target 是目录时，同样转发绝对路径", async ({ tempDirs }) => {
+    const sessionCwd = await tempDirs.create("aft-outline-");
     await mkdir(join(sessionCwd, "pkg"));
 
     const args = await forwardOutline({ target: "pkg" }, sessionCwd);
@@ -184,8 +185,8 @@ describe("aft_outline 路径转发", () => {
     expect(args.files).toBe(true);
   });
 
-  it("文件 target 转发绝对路径且不进入 files 模式", async () => {
-    const sessionCwd = await mkdtemp(join(tmpdir(), "aft-outline-"));
+  it("文件 target 转发绝对路径且不进入 files 模式", async ({ tempDirs }) => {
+    const sessionCwd = await tempDirs.create("aft-outline-");
     await writeFile(join(sessionCwd, "app.ts"), "export const a = 1;\n");
 
     const args = await forwardOutline({ target: "app.ts" }, sessionCwd);

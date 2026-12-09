@@ -3,12 +3,11 @@
  * - buildBwrapArgs: writable "." resolves against the workspace argument, so
  *   a per-command workdir can never move the sandbox write boundary.
  */
-import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 import {
   buildBwrapArgs,
@@ -19,6 +18,7 @@ import {
   resolveBwrap,
   type ResolvedBwrap,
 } from "../src/bwrap/core.ts";
+import { it } from "./temp-dirs.js";
 
 /** 沙箱显式以调用进程的 uid/gid 运行（network limited 下避免在沙箱内自称 root）。 */
 function identityArgs(): string[] {
@@ -42,8 +42,8 @@ describe("findMihomo", () => {
     expect(() => findMihomo("/nonexistent/mihomo")).toThrow(/not found at configured path/);
   });
 
-  it("returns mihomo found in PATH", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bwrap-test-"));
+  it("returns mihomo found in PATH", ({ tempDirs }) => {
+    const dir = tempDirs.createSync("bwrap-test-");
     symlinkSync(process.execPath, join(dir, "mihomo"));
     const originalPath = process.env.PATH;
     process.env.PATH = dir;
@@ -286,9 +286,9 @@ describe("buildBwrapArgs", () => {
     expect(devNullTargets).toEqual(["/home/user/.git-credentials"]);
   });
 
-  it("resolves symlink components in writable paths to their real path", async () => {
+  it("resolves symlink components in writable paths to their real path", async ({ tempDirs }) => {
     // bwrap 创建挂载点时不跟随 symlink：含 symlink 组件的路径必须先解析成真实路径
-    const root = mkdtempSync(join(tmpdir(), "cc-bwrap-link-"));
+    const root = tempDirs.createSync("cc-bwrap-link-");
     mkdirSync(join(root, "real-target", "data"), { recursive: true });
     symlinkSync(join(root, "real-target"), join(root, "link"));
 
@@ -302,8 +302,8 @@ describe("buildBwrapArgs", () => {
     expect(args.filter((arg) => arg.includes("/link/"))).toEqual([]);
   });
 
-  it("resolves symlink components in deny paths to their real path", async () => {
-    const root = mkdtempSync(join(tmpdir(), "cc-bwrap-deny-link-"));
+  it("resolves symlink components in deny paths to their real path", async ({ tempDirs }) => {
+    const root = tempDirs.createSync("cc-bwrap-deny-link-");
     mkdirSync(join(root, "real-target", "secret"), { recursive: true });
     symlinkSync(join(root, "real-target"), join(root, "link"));
 
@@ -318,8 +318,8 @@ describe("buildBwrapArgs", () => {
     expect(tmpfsTargets).toEqual([join(root, "real-target", "secret")]);
   });
 
-  it("protects workspace-internal dot dirs instead of the exec cwd's", async () => {
-    const workspace = mkdtempSync(join(tmpdir(), "cc-bwrap-args-"));
+  it("protects workspace-internal dot dirs instead of the exec cwd's", async ({ tempDirs }) => {
+    const workspace = tempDirs.createSync("cc-bwrap-args-");
     mkdirSync(join(workspace, ".git"));
     const args = await buildBwrapArgs(base, workspace);
 
@@ -334,8 +334,8 @@ describe("buildBwrapArgs", () => {
     ]);
   });
 
-  it("fs allow-all：整根可写、不做保护绑定", async () => {
-    const workspace = mkdtempSync(join(tmpdir(), "cc-bwrap-allowall-"));
+  it("fs allow-all：整根可写、不做保护绑定", async ({ tempDirs }) => {
+    const workspace = tempDirs.createSync("cc-bwrap-allowall-");
     mkdirSync(join(workspace, ".git"));
     const args = await buildBwrapArgs(
       { ...base, fs: "allow-all", writablePaths: ["/"] },
@@ -349,8 +349,8 @@ describe("buildBwrapArgs", () => {
     expect(roBindTargets).toEqual([]);
   });
 
-  it("protects only the root .git when the workspace is a git repo", async () => {
-    const workspace = mkdtempSync(join(tmpdir(), "cc-bwrap-git-"));
+  it("protects only the root .git when the workspace is a git repo", async ({ tempDirs }) => {
+    const workspace = tempDirs.createSync("cc-bwrap-git-");
     mkdirSync(join(workspace, ".git"));
     mkdirSync(join(workspace, "sub", ".git"), { recursive: true });
     const args = await buildBwrapArgs(base, workspace);
@@ -362,8 +362,8 @@ describe("buildBwrapArgs", () => {
     expect(gitTargets).toEqual([join(workspace, ".git")]);
   });
 
-  it("scans for nested .git when the workspace root is not a git repo", async () => {
-    const workspace = mkdtempSync(join(tmpdir(), "cc-bwrap-nested-"));
+  it("scans for nested .git when the workspace root is not a git repo", async ({ tempDirs }) => {
+    const workspace = tempDirs.createSync("cc-bwrap-nested-");
     mkdirSync(join(workspace, "sub", ".git"), { recursive: true });
     const args = await buildBwrapArgs(base, workspace);
 
@@ -375,8 +375,8 @@ describe("buildBwrapArgs", () => {
 });
 
 describe("findGitDirs", () => {
-  it("collects nested .git directories", async () => {
-    const root = mkdtempSync(join(tmpdir(), "cc-gitdirs-"));
+  it("collects nested .git directories", async ({ tempDirs }) => {
+    const root = tempDirs.createSync("cc-gitdirs-");
     mkdirSync(join(root, ".git"));
     mkdirSync(join(root, "packages", "a", ".git"), { recursive: true });
     mkdirSync(join(root, "packages", "b", ".git"), { recursive: true });
@@ -391,8 +391,8 @@ describe("findGitDirs", () => {
     );
   });
 
-  it("skips package directories", async () => {
-    const root = mkdtempSync(join(tmpdir(), "cc-gitdirs-skip-"));
+  it("skips package directories", async ({ tempDirs }) => {
+    const root = tempDirs.createSync("cc-gitdirs-skip-");
     mkdirSync(join(root, "node_modules", "pkg", ".git"), { recursive: true });
     mkdirSync(join(root, ".venv", "proj", ".git"), { recursive: true });
     mkdirSync(join(root, "real", ".git"), { recursive: true });
@@ -400,8 +400,8 @@ describe("findGitDirs", () => {
     expect(await findGitDirs(root)).toEqual([join(root, "real", ".git")]);
   });
 
-  it("does not follow symlinked directories", async () => {
-    const root = mkdtempSync(join(tmpdir(), "cc-gitdirs-link-"));
+  it("does not follow symlinked directories", async ({ tempDirs }) => {
+    const root = tempDirs.createSync("cc-gitdirs-link-");
     mkdirSync(join(root, "real", ".git"), { recursive: true });
     symlinkSync(join(root, "real"), join(root, "loop"));
 
