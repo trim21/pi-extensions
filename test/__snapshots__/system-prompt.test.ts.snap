@@ -102,6 +102,5 @@ When a skill file references a relative path, resolve it against the skill direc
   </skill>
 </available_skills>
 extra guidance
-
-2026-04-16"
+"
 `;

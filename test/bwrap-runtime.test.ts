@@ -532,7 +532,8 @@ describe("BwrapRuntime", () => {
       expect(result.sandboxHint).toBeUndefined();
       expect(result.sandboxReminder).toMatchInlineSnapshot(`
         "<system-reminder>
-        The user ran this command in the sandbox instead of approving unsandboxed execution: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
+        The user chose to run this command in the sandbox instead of approving unsandboxed execution.
+        Reconsider whether this command needs full permissions before requesting them again.
         </system-reminder>"
       `);
     });
