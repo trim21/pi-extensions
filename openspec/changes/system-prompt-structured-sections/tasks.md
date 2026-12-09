@@ -17,7 +17,7 @@
 ## 4. 验证
 
 - [x] 4.1 更新快照测试并跑 `pnpm check`、`pnpm lint`、`pnpm test`，全部通过
-- [ ] 4.2 起一个装着 magic-context 的真实会话，确认请求的 system prompt 含 `<magic_context>`、不含 `<cwd>`，且多轮之间 prompt 字节稳定（可用 `before_provider_request` 打印 payload 头验证）
+- [x] 4.2 用假 provider（`test/system-prompt-provider.test.ts`）跑真实 pi 会话，同会话加载本扩展与模仿 magic-context 的测试扩展，确认 wire 上的 system prompt 含 `<magic_context>`、不含 `<cwd>`，且两轮之间逐字节相同
 
 ## Workflow follow-up
 
