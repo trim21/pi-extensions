@@ -483,36 +483,6 @@ export class BwrapRuntime {
       this.reset();
     });
 
-    pi.on("before_agent_start", (event, ctx) => {
-      const runtime = this.resolve(ctx);
-      const isWindows = process.platform === "win32";
-      let modeText: string;
-      if (ctx.hasUI) {
-        if (isWindows) {
-          modeText = "Every bash command requires user approval before it runs.";
-        } else if (this.config === undefined) {
-          modeText = `Current bwrap sandbox: filesystem **${runtime.fs}**, network **${runtime.network}**. The bwrap runtime selects sandboxing and, when requested, user approval for unsandboxed execution.`;
-        } else {
-          modeText = `Current bwrap sandbox: filesystem **${runtime.fs}**, network **${runtime.network}**, fixed by the agent's declared sandbox config. Unsandboxed execution requests are refused without approval.`;
-        }
-      } else {
-        modeText = `Current bwrap sandbox: filesystem **${runtime.fs}**, network **${runtime.network}**. This headless session cannot ask for approval: commands that require user approval are denied.`;
-      }
-      const unavailableText =
-        !isWindows && this.bwrapUnavailable
-          ? " bwrap is unavailable (binary not found): bash commands are refused unless the user explicitly approves unsandboxed execution."
-          : "";
-      const denyRequestsText =
-        !isWindows && this.policy.deniesRequests()
-          ? " Unsandboxed execution is currently denied by the user: `dangerouslyDisableSandbox` and writes outside the workspace are refused without approval."
-          : "";
-      return {
-        systemPrompt:
-          event.systemPrompt +
-          `\n\n## Command Execution\n${modeText}${unavailableText}${denyRequestsText}\n`,
-      };
-    });
-
     // 固定沙箱（创建时显式传入配置）不注册 /bwrap-* 命令：切模式与恢复提权审批
     // 都可能放宽声明的沙箱
     if (this.config === undefined) {

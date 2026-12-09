@@ -123,15 +123,6 @@ function commandContext() {
 }
 
 /** 调用 before_agent_start 处理器并返回注入后的 system prompt。 */
-function beforeAgentStart(pi: { on: ReturnType<typeof vi.fn> }): string {
-  const cwd = process.cwd();
-  const call = pi.on.mock.calls.find((c) => c[0] === "before_agent_start");
-  const handler = call?.[1] as (
-    event: { systemPrompt: string },
-    ctx: { cwd: string; hasUI: boolean },
-  ) => { systemPrompt: string } | undefined;
-  return handler({ systemPrompt: "base" }, { cwd, hasUI: true })?.systemPrompt ?? "";
-}
 
 describe("BwrapRuntime", () => {
   afterEach(() => {
@@ -1029,15 +1020,6 @@ describe("BwrapRuntime", () => {
       expect(result).toMatchObject({ exitCode: 0, output: "back" });
     });
 
-    it("announces the denied policy in the injected system prompt", async () => {
-      const { pi } = setupRuntime();
-      expect(beforeAgentStart(pi)).not.toContain("currently denied by the user");
-      await runBwrapCommand(pi, "bwrap-deny-request", commandContext().ctx);
-      expect(beforeAgentStart(pi)).toContain(
-        "`dangerouslyDisableSandbox` and writes outside the workspace are refused without approval",
-      );
-    });
-
     it("broadcasts the switch to other entries' policy copies", async () => {
       // web_fetch 之类独立扩展入口各有自己的一份策略，只有经 pi.events 广播后
       // 同一开关才对它们生效（pi 给每个入口单独建 jiti 实例，模块级状态不共享）。
@@ -1047,20 +1029,21 @@ describe("BwrapRuntime", () => {
       runtime.setMode(process.cwd(), { fs: "workspace-write" });
 
       await runBwrapCommand(pi, "bwrap-deny-request", commandContext().ctx);
-      expect(otherEntry.deniesRequests()).toBe(true);
       // /bwrap-deny-request 的拒绝生效在其它入口的写入审批上
-      expect(beforeAgentStart(pi)).toContain("currently denied by the user");
+      expect(otherEntry.deniesRequests()).toBe(true);
 
       await runBwrapCommand(pi, "bwrap-allow-request", commandContext().ctx);
       expect(otherEntry.deniesRequests()).toBe(false);
     });
 
     it("re-enables approval on the next session start", async () => {
-      const { runtime, pi } = setupRuntime();
+      const policy = createRequestPolicy();
+      const { runtime, pi } = setupRuntime(policy);
       runtime.setMode(process.cwd(), { fs: "workspace-write" });
       await runBwrapCommand(pi, "bwrap-deny-request", commandContext().ctx);
+      expect(policy.deniesRequests()).toBe(true);
       startSession(runtime, pi);
-      expect(beforeAgentStart(pi)).not.toContain("currently denied");
+      expect(policy.deniesRequests()).toBe(false);
     });
   });
 
@@ -1109,11 +1092,6 @@ describe("BwrapRuntime", () => {
       expect(result).toMatchObject({ exitCode: 0, output: "fixed" });
       expect(result.sandboxHint).toContain("the filesystem is read-only");
       expect(result.sandboxHint).not.toContain("dangerouslyDisableSandbox");
-    });
-
-    it("states the fixed mode and refused requests in the system prompt", () => {
-      const { pi } = setupRuntime(createRequestPolicy(), readonlyConfig);
-      expect(beforeAgentStart(pi)).toContain("fixed by the agent's declared sandbox config");
     });
   });
 });
