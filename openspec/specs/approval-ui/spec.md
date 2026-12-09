@@ -38,6 +38,6 @@
 
 ## Implementation
 
-共享实现在 `src/lib/ui.ts` 的 `selectWithOptionalInput`（组合 `ui.select` 与 `ui.input`）：选中 `inputPrompt` 动作时进入输入框，输入框 Esc 用 `continue` 回到选择列表；`signal` 中止时直接返回 `undefined`。当前调用方是 bwrap 提权审批；写保护在 `src/lib/write-guard.ts` 内有等价的内联循环。
+共享实现在 `src/lib/ui.ts` 的 `selectWithOptionalInput`（组合 `ui.select` 与 `ui.input`）：选中 `inputPrompt` 动作时进入输入框，输入框 Esc 用 `continue` 回到选择列表；`signal` 中止时直接返回 `undefined`。该层不假设具体调用方，也不持有调用方状态。
 
 涉及文件：`src/lib/ui.ts`。
