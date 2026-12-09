@@ -1,9 +1,11 @@
 /**
  * Tests for the system-prompt extension:
- * - formatTools / formatGuidelines / formatContextFiles / formatSkills: block rendering
+ * - formatTools / formatGuidelines / formatPromptPath / formatContextSection /
+ *   formatSkillsSection: block rendering
  * - buildPrompt: placeholder substitution and tail fallback
- * - buildSystemPromptText: full assembly against the real prompt.md
+ * - buildPromptSections: preamble + our sections against the real prompt.md
  * - formatEnvironment / formatLocalDate / insertEnvironmentMessage: 环境消息
+ * - extension handlers: structured sections, cwd stripping on the request
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,15 +17,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatAgentListSection } from "../src/spawn-agent.js";
 import systemPromptExtension, {
   buildPrompt,
-  buildSystemPromptText,
-  formatContextFiles,
+  buildPromptSections,
+  buildWholePrompt,
+  formatContextSection,
   formatEnvironment,
   formatGuidelines,
   formatLocalDate,
   formatPromptPath,
-  formatSkills,
+  formatSkillsSection,
   formatTools,
   insertEnvironmentMessage,
+  type PromptSections,
+  type RequestMessages,
+  stripCwdSection,
 } from "../src/system-prompt/index.js";
 
 const PROMPT_MD = readFileSync(
@@ -129,21 +135,21 @@ describe("formatPromptPath", () => {
   });
 });
 
-describe("formatContextFiles", () => {
-  it("renders project instructions inside a project_context block", () => {
-    const out = formatContextFiles(
+describe("formatContextSection", () => {
+  it("renders the project instructions header and entries without the outer tag", () => {
+    const out = formatContextSection(
       [{ path: "/a/AGENTS.md", content: "# Rules\n\nBe nice." }],
       "/a",
     );
-    expect(out).toContain("<project_context>");
+    expect(out.startsWith("Project-specific instructions and guidelines:")).toBe(true);
     expect(out).toContain(
       '<project_instructions path="./AGENTS.md">\n# Rules\n\nBe nice.\n</project_instructions>',
     );
-    expect(out).toContain("</project_context>");
+    expect(out).not.toContain("<project_context>");
   });
 
   it("sorts context files by rendered path regardless of discovery order", () => {
-    const out = formatContextFiles(
+    const out = formatContextSection(
       [
         { path: "/root/b/AGENTS.md", content: "b" },
         { path: "/root/a/AGENTS.md", content: "a" },
@@ -153,18 +159,19 @@ describe("formatContextFiles", () => {
     expect(out.indexOf("./a/AGENTS.md")).toBeLessThan(out.indexOf("./b/AGENTS.md"));
   });
 
-  it("omits the block when empty", () => {
-    expect(formatContextFiles(undefined, "/root")).toBe("");
-    expect(formatContextFiles([], "/root")).toBe("");
+  it("omits the section when empty", () => {
+    expect(formatContextSection(undefined, "/root")).toBe("");
+    expect(formatContextSection([], "/root")).toBe("");
   });
 });
 
-describe("formatSkills", () => {
+describe("formatSkillsSection", () => {
   it("renders an available_skills block with name/description/location", () => {
-    const out = formatSkills(
+    const out = formatSkillsSection(
       [{ name: "review", description: "Review a PR", filePath: "/s/review/SKILL.md" }],
       "/s",
     );
+    expect(out.startsWith("The following skills")).toBe(true);
     expect(out).toContain("<available_skills>");
     expect(out).toContain("<name>review</name>");
     expect(out).toContain("<description>Review a PR</description>");
@@ -173,7 +180,7 @@ describe("formatSkills", () => {
   });
 
   it("escapes XML metacharacters", () => {
-    const out = formatSkills(
+    const out = formatSkillsSection(
       [{ name: "a<b&c", description: 'quote " & <tag>', filePath: "/x" }],
       "/",
     );
@@ -183,7 +190,7 @@ describe("formatSkills", () => {
 
   it("excludes skills with disableModelInvocation", () => {
     expect(
-      formatSkills(
+      formatSkillsSection(
         [{ name: "hidden", description: "d", filePath: "/h", disableModelInvocation: true }],
         "/",
       ),
@@ -191,7 +198,7 @@ describe("formatSkills", () => {
   });
 
   it("sorts skills by name then rendered path regardless of discovery order", () => {
-    const out = formatSkills(
+    const out = formatSkillsSection(
       [
         { name: "write", description: "w", filePath: "/w" },
         { name: "read", description: "r2", filePath: "/r2" },
@@ -205,26 +212,26 @@ describe("formatSkills", () => {
     expect(out.indexOf("<name>read</name>")).toBeLessThan(out.indexOf("<name>write</name>"));
   });
 
-  it("omits the block when empty", () => {
-    expect(formatSkills(undefined, "/")).toBe("");
+  it("omits the section when empty", () => {
+    expect(formatSkillsSection(undefined, "/")).toBe("");
   });
 });
 
 describe("buildPrompt", () => {
   it("replaces placeholders with their blocks", () => {
-    expect(buildPrompt("A {{tools}} B {{append}}", { tools: "- read: x", append: "extra" })).toBe(
-      "A - read: x B extra",
-    );
+    expect(
+      buildPrompt("A {{tools}} B {{guidelines}}", { tools: "- read: x", guidelines: "G" }),
+    ).toBe("A - read: x B G");
   });
 
   it("appends non-empty blocks whose placeholder is missing", () => {
-    expect(buildPrompt("static text", { tools: "- read: x", append: "extra" })).toBe(
-      "static text\n- read: x\nextra",
+    expect(buildPrompt("static text", { tools: "- read: x", guidelines: "G" })).toBe(
+      "static text\n- read: x\nG",
     );
   });
 
   it("replaces empty blocks with empty string", () => {
-    expect(buildPrompt("A {{skills}} B", { skills: "" })).toBe("A  B");
+    expect(buildPrompt("A {{guidelines}} B", { guidelines: "" })).toBe("A  B");
   });
 });
 
@@ -252,10 +259,18 @@ function worktreeInputs(cwd: string) {
   };
 }
 
-describe("buildSystemPromptText", () => {
-  it("assembles the real prompt.md with all dynamic blocks", () => {
+/** 按 pi 的 buildSystemPromptSections 顺序拼出请求里的 system prompt */
+function renderPrompt(sections: PromptSections): string {
+  return [
+    sections.customPrompt,
+    ...Object.entries(sections.sections).map(([name, text]) => `<${name}>\n${text}\n</${name}>`),
+  ].join("\n\n");
+}
+
+describe("buildPromptSections", () => {
+  it("produces the preamble and our sections against the real prompt.md", () => {
     vi.setSystemTime(new Date("2026-04-16T12:34:56Z"));
-    const out = buildSystemPromptText(PROMPT_MD, {
+    const out = buildPromptSections(PROMPT_MD, {
       cwd: "/home/user/proj",
       selectedTools: ["read", "bash"],
       toolSnippets: { read: "Read files", bash: "Run commands" },
@@ -265,63 +280,63 @@ describe("buildSystemPromptText", () => {
       appendSystemPrompt: "extra",
     });
 
-    expect(out).toContain("You are an expert coding assistant operating inside pi");
-    expect(out).toContain("- bash: Run commands\n- read: Read files");
-    expect(out).toContain("## Guidelines\n\nUse read for files");
-    expect(out).toContain('<project_instructions path="./AGENTS.md">');
-    expect(out).toContain("<location>/s/SKILL.md</location>");
-    expect(out).toContain("<available_skills>");
-    expect(out).toContain("extra");
-    expect(out).not.toContain("Current working directory");
-    expect(out).not.toContain("/home/user/proj");
-    expect(out).not.toContain("{{");
+    expect(out.customPrompt).toContain("You are an expert coding assistant operating inside pi");
+    expect(out.customPrompt).toContain("- bash: Run commands\n- read: Read files");
+    expect(out.customPrompt).toContain("## Guidelines\n\nUse read for files");
+    expect(out.customPrompt).not.toContain("{{");
+    // --append-system-prompt 由宿主的 addendum section 承载，不再拼进正文
+    expect(out.customPrompt).not.toContain("extra");
+    expect(out.sections.project_context).toContain('<project_instructions path="./AGENTS.md">');
+    expect(out.sections.skills).toContain("<location>/s/SKILL.md</location>");
+    expect(out.sections.skills).toContain("<available_skills>");
+    expect(renderPrompt(out)).not.toContain("/home/user/proj");
   });
 
   it("includes tool-level guidelines supplied by pi", () => {
     const agentList = formatAgentListSection([
       { name: "scout", description: "Fast recon", systemPrompt: "", filePath: "" },
     ]);
-    const out = buildSystemPromptText(PROMPT_MD, {
+    const out = buildPromptSections(PROMPT_MD, {
       cwd: "/tmp",
       selectedTools: ["spawn-agent", "aft_outline"],
       toolGuidelines: { "spawn-agent": [agentList], aft_outline: [AFT_GUIDELINES] },
     });
 
-    expect(out).toContain("## Guidelines");
-    expect(out).toContain("### Available subagents");
-    expect(out).toContain(AFT_GUIDELINES);
+    expect(out.customPrompt).toContain("## Guidelines");
+    expect(out.customPrompt).toContain("### Available subagents");
+    expect(out.customPrompt).toContain(AFT_GUIDELINES);
   });
 
   it("handles missing dynamic data gracefully", () => {
     vi.setSystemTime(new Date("2026-04-16T00:00:00Z"));
-    const out = buildSystemPromptText(PROMPT_MD, { cwd: "/tmp" });
+    const out = buildPromptSections(PROMPT_MD, { cwd: "/tmp" });
 
-    expect(out).toContain("(none)");
-    expect(out).not.toContain("<available_skills>");
-    expect(out).not.toContain("<project_context>");
-    expect(out).not.toContain("## Guidelines");
-    expect(out).not.toContain("Current working directory");
-    expect(out).not.toContain("{{");
+    expect(out.customPrompt).toContain("(none)");
+    expect(out.customPrompt).not.toContain("## Guidelines");
+    expect(out.customPrompt).not.toContain("{{");
+    expect(out.sections).toEqual({});
   });
 
   it("renders the same prompt for the same project in different worktrees", () => {
     vi.setSystemTime(new Date("2026-04-16T12:34:56Z"));
 
-    expect(buildSystemPromptText(PROMPT_MD, worktreeInputs("/worktrees/aaa/proj"))).toBe(
-      buildSystemPromptText(PROMPT_MD, worktreeInputs("/worktrees/zzz/proj")),
-    );
+    expect(
+      renderPrompt(buildPromptSections(PROMPT_MD, worktreeInputs("/worktrees/aaa/proj"))),
+    ).toBe(renderPrompt(buildPromptSections(PROMPT_MD, worktreeInputs("/worktrees/zzz/proj"))));
   });
 
   it("keeps the system prompt identical across dates", () => {
     vi.setSystemTime(new Date("2026-12-09T23:59:00Z"));
-    const first = buildSystemPromptText(PROMPT_MD, worktreeInputs("/worktrees/proj"));
+    const first = renderPrompt(buildPromptSections(PROMPT_MD, worktreeInputs("/worktrees/proj")));
     vi.setSystemTime(new Date("2026-12-10T00:01:00Z"));
-    expect(buildSystemPromptText(PROMPT_MD, worktreeInputs("/worktrees/proj"))).toBe(first);
+    expect(renderPrompt(buildPromptSections(PROMPT_MD, worktreeInputs("/worktrees/proj")))).toBe(
+      first,
+    );
   });
 
   it("matches a machine-independent snapshot", () => {
     vi.setSystemTime(new Date("2026-04-16T12:34:56Z"));
-    const out = buildSystemPromptText(PROMPT_MD, {
+    const out = buildPromptSections(PROMPT_MD, {
       cwd: "/worktrees/proj",
       selectedTools: ["Read"],
       toolSnippets: { Read: "Read files" },
@@ -342,10 +357,221 @@ describe("buildSystemPromptText", () => {
           filePath: "/home/user/.agents/skills/user-skill/SKILL.md",
         },
       ],
-      appendSystemPrompt: "extra guidance",
     });
 
-    expect(out).toMatchSnapshot();
+    expect(renderPrompt(out)).toMatchSnapshot();
+  });
+});
+
+describe("buildWholePrompt", () => {
+  it("renders a complete prompt for hosts without the sections API", () => {
+    const out = buildWholePrompt(PROMPT_MD, {
+      cwd: "/worktrees/proj",
+      selectedTools: ["Read"],
+      toolSnippets: { Read: "Read files" },
+      contextFiles: [{ path: "/worktrees/proj/AGENTS.md", content: "rules" }],
+      skills: [
+        { name: "review", description: "Review a PR", filePath: "/worktrees/proj/s/SKILL.md" },
+      ],
+      appendSystemPrompt: "extra",
+    });
+
+    expect(out).toContain("- Read: Read files");
+    expect(out).toContain("<addendum>\nextra\n</addendum>");
+    expect(out).toContain("<project_context>\nProject-specific instructions");
+    expect(out).toContain("<skills>\nThe following skills");
+    expect(out).not.toContain("{{");
+  });
+});
+
+function requestMessages(): RequestMessages {
+  return [
+    {
+      role: "system",
+      content: "",
+      sections: {
+        preamble: "You are a coding assistant",
+        cwd: "/worktrees/proj",
+        magic_context: "<magic-context>guidance</magic-context>",
+      },
+      timestamp: 1,
+    },
+    { role: "user", content: "hi", timestamp: 2 },
+  ];
+}
+
+describe("stripCwdSection", () => {
+  it("removes the cwd section and keeps the rest", () => {
+    const messages = requestMessages();
+    const out = stripCwdSection(messages);
+
+    const head = out[0];
+    expect(head?.role).toBe("system");
+    expect(head?.role === "system" ? head.sections : undefined).toEqual({
+      preamble: "You are a coding assistant",
+      magic_context: "<magic-context>guidance</magic-context>",
+    });
+    expect(out[1]).toBe(messages[1]);
+  });
+
+  it("does not mutate the input messages", () => {
+    const messages = requestMessages();
+    stripCwdSection(messages);
+
+    const head = messages[0];
+    expect(head?.role === "system" ? head.sections?.cwd : undefined).toBe("/worktrees/proj");
+  });
+
+  it("returns the input unchanged when no system message carries cwd", () => {
+    const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
+    expect(stripCwdSection(messages)).toBe(messages);
+  });
+
+  it("drops the sections field when cwd was the only section", () => {
+    const messages: RequestMessages = [
+      { role: "system", content: "", sections: { cwd: "/x" }, timestamp: 1 },
+    ];
+    const out = stripCwdSection(messages);
+
+    const head = out[0];
+    expect(head?.role === "system" ? head.sections : undefined).toBeUndefined();
+  });
+});
+
+function createFakePi() {
+  const handlers = new Map<string, (event: unknown, ctx?: unknown) => unknown>();
+  const pi = {
+    on: (name: string, handler: (event: unknown, ctx?: unknown) => unknown) => {
+      handlers.set(name, handler);
+      return () => {
+        handlers.delete(name);
+      };
+    },
+  } as unknown as ExtensionAPI;
+  return { handlers, pi };
+}
+
+interface PromptOptionsFixture {
+  cwd: string;
+  selectedTools: string[];
+  toolSnippets: Record<string, string>;
+  sections?: Record<string, string>;
+  contextFiles: { path: string; content: string }[];
+  skills: { name: string; description: string; filePath: string }[];
+  customPrompt?: string;
+  appendSystemPrompt?: string;
+}
+
+function promptOptions(overrides: Partial<PromptOptionsFixture> = {}): PromptOptionsFixture {
+  return {
+    cwd: "/worktrees/proj",
+    selectedTools: ["Read"],
+    toolSnippets: { Read: "Read files" },
+    sections: {},
+    contextFiles: [{ path: "/worktrees/proj/AGENTS.md", content: "project rules" }],
+    skills: [
+      {
+        name: "review",
+        description: "Review a PR",
+        filePath: "/worktrees/proj/.agents/skills/review/SKILL.md",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("systemPromptExtension", () => {
+  it("writes customPrompt and sections instead of forcing a prompt", () => {
+    const { handlers, pi } = createFakePi();
+    systemPromptExtension(pi);
+    const options = promptOptions({});
+    const result = handlers.get("before_agent_start")?.({
+      systemPromptOptions: options,
+      systemPrompt: "",
+    });
+
+    expect(result).toBeUndefined();
+    expect(options.customPrompt).toContain("You are an expert coding assistant");
+    expect(options.customPrompt).toContain("- Read: Read files");
+    const sections = options.sections ?? {};
+    expect(Object.keys(sections)).toEqual(["project_context", "skills"]);
+    expect(sections.project_context).toContain('<project_instructions path="./AGENTS.md">');
+    expect(sections.skills).toContain("<location>./.agents/skills/review/SKILL.md</location>");
+  });
+
+  it("falls back to a forced prompt when the host has no sections API", () => {
+    const { handlers, pi } = createFakePi();
+    systemPromptExtension(pi);
+    const options = promptOptions({ sections: undefined });
+    const result = handlers.get("before_agent_start")?.({
+      systemPromptOptions: options,
+      systemPrompt: "",
+    }) as { systemPrompt?: string } | undefined;
+
+    expect(result?.systemPrompt).toContain("You are an expert coding assistant");
+    expect(result?.systemPrompt).toContain("<project_context>");
+    expect(result?.systemPrompt).toContain("<skills>");
+  });
+
+  it("keeps a section added by a later extension and strips cwd from the request", () => {
+    const { handlers, pi } = createFakePi();
+    systemPromptExtension(pi);
+    const options = promptOptions({ appendSystemPrompt: "extra guidance" });
+    handlers.get("before_agent_start")?.({ systemPromptOptions: options, systemPrompt: "" });
+    // magic-context 在后面的 before_agent_start handler 里写入自己的 section
+    const merged: Record<string, string> = {
+      ...options.sections,
+      magic_context: "<magic-context>use ctx_search</magic-context>",
+    };
+
+    const promptSections: Record<string, string> = {};
+    if (options.appendSystemPrompt) {
+      promptSections.addendum = options.appendSystemPrompt;
+    }
+    promptSections.project_context = "<host default>";
+    promptSections.skills = "<host default>";
+    promptSections.cwd = options.cwd;
+    for (const [name, content] of Object.entries(merged)) {
+      promptSections[name] = content;
+    }
+    const head = {
+      role: "system" as const,
+      content: "",
+      sections: promptSections,
+      timestamp: 1,
+    };
+    const request = stripCwdSection([head]);
+
+    const headSections = request[0]?.role === "system" ? request[0].sections : undefined;
+    expect(headSections).toMatchObject({
+      project_context: expect.stringContaining('<project_instructions path="./AGENTS.md">'),
+      skills: expect.stringContaining("<available_skills>"),
+      magic_context: "<magic-context>use ctx_search</magic-context>",
+      addendum: "extra guidance",
+    });
+    expect(headSections).not.toHaveProperty("cwd");
+  });
+
+  it("requests a cwd-free prompt through context_with_system", () => {
+    const { handlers, pi } = createFakePi();
+    systemPromptExtension(pi);
+    const messages: RequestMessages = [
+      {
+        role: "system",
+        content: "",
+        sections: { preamble: "p", cwd: "/worktrees/proj" },
+        timestamp: 1,
+      },
+      { role: "user", content: "hi", timestamp: 2 },
+    ];
+
+    const result = handlers.get("context_with_system")?.(
+      { messages },
+      { cwd: "/worktrees/proj" },
+    ) as { messages?: RequestMessages } | undefined;
+    const head = result?.messages?.[0];
+
+    expect(head?.role === "system" ? head.sections : undefined).toEqual({ preamble: "p" });
   });
 });
 
@@ -407,47 +633,30 @@ describe("insertEnvironmentMessage", () => {
   });
 });
 
-type AnyHandler = (event: any, ctx: any) => unknown;
-
-function noop() {}
-
-function recordHandler(handlers: Map<string, AnyHandler>) {
-  return (name: string, handler: AnyHandler) => {
-    handlers.set(name, handler);
-    return noop;
-  };
-}
-
-function loadHandlers() {
-  const handlers = new Map<string, AnyHandler>();
-  const pi = { on: recordHandler(handlers) } as unknown as ExtensionAPI;
-  systemPromptExtension(pi);
-  return handlers;
-}
-
 describe("extension handlers", () => {
-  it("keeps the replaced system prompt and only adds one environment message", () => {
+  it("composes the prompt and adds exactly one environment message", () => {
     vi.setSystemTime(new Date("2026-12-09T10:00:00Z"));
-    const handlers = loadHandlers();
-    const options = { cwd: "/proj", selectedTools: ["Read"], toolSnippets: { Read: "Read files" } };
+    const { handlers, pi } = createFakePi();
+    systemPromptExtension(pi);
+    const options = promptOptions({});
 
-    const started = handlers.get("before_agent_start")!({ systemPromptOptions: options }, {});
-    expect(started).toEqual({ systemPrompt: buildSystemPromptText(PROMPT_MD, options) });
+    expect(handlers.get("before_agent_start")?.({ systemPromptOptions: options })).toBeUndefined();
+    expect(options.customPrompt).toContain("- Read: Read files");
 
-    const system = { role: "system", content: "prompt" };
+    const system = { role: "system", content: "", sections: { preamble: "prompt", cwd: "/proj" } };
     const user = { role: "user", content: "hi", timestamp: 1 };
-    const context = handlers.get("context_with_system")!(
+    const context = handlers.get("context_with_system")?.(
       { messages: [system, user] },
-      {
-        cwd: "/proj",
-      },
-    ) as { messages: any[] };
+      { cwd: "/proj" },
+    ) as
+      | { messages?: { role: string; content?: unknown; sections?: Record<string, string> }[] }
+      | undefined;
 
-    expect(context.messages).toHaveLength(3);
-    expect(context.messages[0]).toBe(system);
-    expect(context.messages[1].content).toMatch(
-      /^<environment>\nWorking directory: \/proj\nOS: \S+\nShell: \S+\nDate: \d{4}-\d{2}-\d{2}\n<\/environment>$/,
+    expect(context?.messages).toHaveLength(3);
+    expect(context?.messages?.[0]?.sections).not.toHaveProperty("cwd");
+    expect(context?.messages?.[1]?.content).toMatch(
+      /^<environment>\nWorking directory: \/proj\nOS: \S+\nShell: \S+\nDate: 2026-12-09\n<\/environment>$/,
     );
-    expect(context.messages[2]).toBe(user);
+    expect(context?.messages?.[2]).toBe(user);
   });
 });

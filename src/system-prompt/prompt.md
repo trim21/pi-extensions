@@ -61,7 +61,3 @@ End-of-turn summary: one or two sentences. What changed and what's next. Nothing
 Match responses to the task: a simple question gets a direct answer, not headers and sections.
 
 In code: default to writing no comments. Never write multi-paragraph docstrings or multi-line comment blocks — one short line max. Don't create planning, decision, or analysis documents unless the user asks for them — work from conversation context, not intermediate files.
-
-{{project_context}}
-{{skills}}
-{{append}}
