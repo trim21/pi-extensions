@@ -2,7 +2,7 @@
 
 ## Purpose
 
-本仓库完全接管 pi 的 system prompt 后的渲染契约：静态模板加占位符装配，把工具清单、工具指引、项目上下文与 skills 组装成每轮发送给模型的系统提示。
+本仓库用 pi 的结构化 prompt sections 组合 system prompt 的契约：静态主体与工具清单由本扩展渲染，项目上下文、skills、环境消息与其它扩展的 section 按宿主机制拼接成每轮请求的系统提示。
 
 ## Requirements
 
@@ -66,7 +66,7 @@ system prompt MUST 以会话 cwd 为基准渲染项目内资源路径，使同�
 
 ### Requirement: 环境信息以独立 user 消息注入
 
-system prompt MUST 保持静态，不因日期变化而改变。工作目录、OS、shell 与日期 MUST 作为一条独立的 `role: "user"` 合成消息，紧跟 leading system message 之后发给模型；每个 provider 请求重新渲染，日期 MUST 是请求发生时的本地日期。该消息 MUST NOT 替换或丢弃 leading system message。
+system prompt MUST 保持静态，不因日期变化而改变。工作目录、OS、shell 与日期 MUST 作为一条独立的 `role: "user"` 合成消息，紧跟 leading system message 之后发给模型。内容 MUST 在会话开始时定稿（日期取会话开始时的本地日期），会话内 MUST NOT 随请求变化；每次 provider 请求注入一条，MUST NOT 写入 session 历史，MUST NOT 替换或丢弃 leading system message。
 
 #### Scenario: 环境消息紧跟 system prompt
 
@@ -78,10 +78,10 @@ system prompt MUST 保持静态，不因日期变化而改变。工作目录、O
 - **WHEN** 同一会话分别在两个不同日期发起请求
 - **THEN** 两次请求的 system prompt 逐字节相同，只有环境消息的 `Date` 行不同
 
-#### Scenario: 长会话跨天后日期仍为当前值
+#### Scenario: 跨天后日期保持会话开始值
 
 - **WHEN** 同一会话在跨过本地午夜之后继续发起请求
-- **THEN** 新请求的环境消息 `Date` 为当天日期，而不是会话开始时的日期
+- **THEN** 环境消息的 `Date` 仍是会话开始时的日期，不随请求变化
 
 #### Scenario: leading system message 不被破坏
 
@@ -90,7 +90,7 @@ system prompt MUST 保持静态，不因日期变化而改变。工作目录、O
 
 ### Requirement: 环境消息的渲染格式
 
-环境消息 MUST 是单个 `<environment>` 块，块内每行一条字段：`Working directory:` 为会话 cwd 的绝对路径（反斜杠统一渲染为 `/`），`OS:` 为运行平台标识（`linux` / `darwin` / `win32`），`Shell:` 为 bash 可执行文件名，`Date:` 为本地时区下的 `YYYY-MM-DD`。字段顺序 MUST 与上述一致，块内 MUST NOT 含其它字段。
+环境消息 MUST 是单个 `<environment>` 块，块内每行一条字段：`Working directory:` 为会话 cwd 的绝对路径（反斜杠统一渲染为 `/`），`OS:` 为运行平台标识（`linux` / `darwin` / `win32`），`Shell:` 为 bash 可执行文件名，`Date:` 为本地时区下的 `YYYY-MM-DD`；存在沙箱通告时，`Date:` 之后追加沙箱说明行（见「沙箱状态随环境消息下发」）。字段顺序 MUST 与上述一致，块内 MUST NOT 含其它字段。
 
 #### Scenario: 标准渲染
 
@@ -114,3 +114,75 @@ system prompt MUST 保持静态，不因日期变化而改变。工作目录、O
 
 - **WHEN** 进程本地时区（如 UTC+8）下的日期与 UTC 日期不同
 - **THEN** `Date` 行为本地时区日期，不是 UTC 日期
+
+### Requirement: 沙箱状态随环境消息下发
+
+bwrap 的运行状态 MUST NOT 写入 system prompt；它 MUST 以 `Sandbox:` 说明行出现在 `<environment>` 消息里，取会话开始时的快照，会话内模式切换 MUST NOT 改变它。说明行 MUST 至少给出文件系统与网络模式；会改变模型可选行为的限制（bwrap 不可用、headless 无法审批）MUST 各占一条说明行。会话内后续的模式或审批变化 MUST 通过命令结果里的提示与切换消息告知模型，不重复写进环境消息。
+
+#### Scenario: 模式行
+
+- **WHEN** bwrap 可用且会话未固定沙箱配置
+- **THEN** 环境消息含一行 `Sandbox: filesystem <fs>, network <network>`
+
+#### Scenario: 固定沙箱标注
+
+- **WHEN** 会话由显式传入的沙箱配置固定（如子代理）
+- **THEN** 模式行标注 `fixed by the agent's declared sandbox config`
+
+#### Scenario: 限制说明
+
+- **WHEN** 会话开始时 bwrap 不可用，或会话没有交互 UI
+- **THEN** 环境消息分别追加对应的说明行
+
+#### Scenario: 模式切换后环境消息不变
+
+- **WHEN** 会话开始后用户用 `/bwrap-fs` 或 `/bwrap-network` 切换模式
+- **THEN** 后续请求的环境消息 `Sandbox:` 行仍是会话开始时的值，新状态由命令结果提示与切换消息传达
+
+#### Scenario: 不进 system prompt
+
+- **WHEN** 任意请求发出
+- **THEN** system prompt 中不含沙箱说明，也不含 `Command Execution` 区块
+
+### Requirement: prompt 以结构化 sections 与其它扩展组合
+
+system prompt MUST 通过 pi 的结构化 prompt 机制组合，MUST NOT 使用整体替换（`before_agent_start` 返回 `systemPrompt`）。本扩展的静态主体与工具块 MUST 经由 `customPrompt` 提供，项目上下文与 skills MUST 由本扩展以同名 section 提供，`--append-system-prompt` 内容 MUST 由宿主的 section 机制渲染。其它扩展写入的 section MUST 原样出现在最终发给模型的 system prompt 中。
+
+#### Scenario: 其它扩展的 section 进入请求
+
+- **WHEN** 另一个扩展在 `before_agent_start` 里设置 `sections.magic_context`
+- **THEN** 最终发给模型的 system prompt 包含该 section 的原文
+
+#### Scenario: 不使用整体替换
+
+- **WHEN** 本扩展处理 `before_agent_start`
+- **THEN** 返回值中没有 `systemPrompt`，本扩展的静态主体写在 `event.systemPromptOptions.customPrompt` 里
+
+#### Scenario: 项目上下文与 skills 用本扩展的渲染
+
+- **WHEN** 会话有 skills 与 AGENTS.md
+- **THEN** 请求里的 `<skills>` 与 `<project_context>` 使用本扩展的相对路径渲染，而不是宿主默认渲染
+
+#### Scenario: append 内容成块渲染
+
+- **WHEN** 用户传入 `--append-system-prompt`
+- **THEN** 请求中出现 `<addendum>` 块，其内容为传入的文本
+
+### Requirement: 请求中不包含 cwd 区块
+
+发给模型的 system prompt MUST NOT 包含宿主自动生成的 `cwd` 区块。该信息由环境消息提供，system prompt 里重复出现既无信息增益，也让 prompt 依赖工作区路径。请求期处理 MUST 只修改本次发送的消息，MUST NOT 改写 session 历史中的 system 消息。
+
+#### Scenario: 请求里没有 cwd
+
+- **WHEN** 一次请求发出
+- **THEN** 其 system prompt 中不含 `<cwd>` 区块，也不含工作目录绝对路径
+
+#### Scenario: 历史不被改写
+
+- **WHEN** 请求期删掉 cwd 区块后
+- **THEN** session transcript 里的 system 消息仍保留宿主写入的 cwd 区块，后续请求的行为不受影响
+
+#### Scenario: 所有携带 cwd 的 system 消息都处理
+
+- **WHEN** 请求的消息列表里有多个 system 消息，其中一个携带 cwd 区块
+- **THEN** 该消息在本次请求中不带 cwd 区块，其余 section 原样保留

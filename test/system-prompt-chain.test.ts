@@ -16,6 +16,8 @@ import magicContextSectionsExtension, {
 type ExtensionFactory = (pi: ExtensionAPI) => void;
 type Handler = (event: unknown) => unknown;
 
+const noop = (): void => {};
+
 const hostEntry = import.meta.resolve("@earendil-works/pi-coding-agent");
 const host = (await import(new URL("core/system-prompt.js", hostEntry).href)) as {
   buildSystemPromptSections: (options: unknown) => Record<string, string>;
@@ -51,6 +53,7 @@ function runBeforeAgentStart(extensions: ExtensionFactory[], options: unknown) {
       }
       return () => handlers.splice(handlers.indexOf(handler), 1);
     },
+    events: { emit: noop, on: () => noop },
   } as unknown as ExtensionAPI;
   for (const extension of extensions) {
     extension(pi);

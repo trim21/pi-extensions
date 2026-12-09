@@ -51,6 +51,7 @@ function loadStandaloneEntry(factory: (pi: never) => void): {
     on(event: string, handler: (...args: any[]) => unknown) {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
+    events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never);
   emitSessionStartSync(handlers);
@@ -93,6 +94,7 @@ function loadToolsWithHandlers(): {
       list.push(handler);
       handlers.set(event, list);
     },
+    events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never);
   return { tools, handlers };
@@ -115,6 +117,7 @@ function loadFileToolsWithConfig(globalConfigPath: string): {
       on(event: string, handler: (...args: any[]) => unknown) {
         handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       },
+      events: { emit: vi.fn(), on: vi.fn() },
       exec: vi.fn(),
     } as never,
     { globalConfigPath },
@@ -132,6 +135,7 @@ function loadFileToolsWithoutReadTracking(): Map<string, RegisteredTool> {
     registerFlag: vi.fn(),
     registerCommand: vi.fn(),
     on: vi.fn(),
+    events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never;
   createClaudeCodeFileTools(pi, {
@@ -189,6 +193,7 @@ function loadBashTool(runtime: BwrapRuntime): RegisteredTool {
     registerFlag: vi.fn(),
     registerCommand: vi.fn(),
     on: vi.fn(),
+    events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never;
   // 不触发 session_start：runtime.setup 的 session_start handler 会把沙箱模式
@@ -1330,6 +1335,7 @@ describe("Glob and Grep", () => {
       on(event: string, handler: (...args: any[]) => unknown) {
         handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       },
+      events: { emit: vi.fn(), on: vi.fn() },
       exec,
     } as never);
     emitSessionStartSync(handlers);

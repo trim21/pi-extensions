@@ -27,6 +27,8 @@ import {
   type NormalizedBuildSystemPromptOptions,
 } from "@earendil-works/pi-coding-agent";
 
+import { parseSandboxNotice, SANDBOX_NOTICE_CHANNEL } from "../lib/sandbox-notice.js";
+
 // ── types ────────────────────────────────────────────────────────────────────
 
 /** skills 所需的字段（duck typing，不绑定 pi 内部 Skill 类型，便于测试） */
@@ -242,6 +244,8 @@ export interface EnvironmentInfo {
   shell: string;
   /** 本地时区的 YYYY-MM-DD */
   date: string;
+  /** 沙箱模式与审批状态说明（由 bwrap 入口广播），无则省略 */
+  sandbox?: readonly string[];
 }
 
 /** 渲染 <environment> 消息文本 */
@@ -252,6 +256,7 @@ export function formatEnvironment(info: EnvironmentInfo): string {
     `OS: ${info.platform}`,
     `Shell: ${info.shell}`,
     `Date: ${info.date}`,
+    ...(info.sandbox ?? []),
     "</environment>",
   ].join("\n");
 }
@@ -336,6 +341,30 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
   const staticPrompt = readFileSync(PROMPT_PATH, "utf8");
   // getShellConfig 在没有 bash 的机器上会 spawn which，只在首次请求解析一次
   let shellName: string | undefined;
+  // 沙箱状态由 bwrap 入口在 session_start 广播；env 只汇报会话开始那一刻的
+  // 快照，之后的模式切换通过命令结果里的 hint 与切换消息告知模型。
+  let sandboxLines: readonly string[] = [];
+  pi.events.on(SANDBOX_NOTICE_CHANNEL, (data) => {
+    const notice = parseSandboxNotice(data);
+    if (notice) {
+      sandboxLines = notice.lines;
+    }
+  });
+  // 环境消息在会话开始时定稿：会话内 cwd、日期、沙箱状态都不再变化，保证
+  // 请求头字节稳定；跨天或切模式后由其它渠道提醒模型。
+  let environment: EnvironmentInfo | undefined;
+  function snapshotEnvironment(cwd: string): EnvironmentInfo {
+    return {
+      cwd,
+      platform: process.platform,
+      shell: (shellName ??= basename(getShellConfig().shell)),
+      date: formatLocalDate(new Date()),
+      sandbox: sandboxLines,
+    };
+  }
+  pi.on("session_start", (_event, ctx) => {
+    environment = snapshotEnvironment(ctx.cwd);
+  });
 
   pi.on("before_agent_start", (event) => {
     const options: MutablePromptOptions = event.systemPromptOptions;
@@ -351,12 +380,12 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
   // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，所以每个请求
   // 都会重新取日期；先去掉宿主无条件添加的 cwd section，再插入环境消息。
   pi.on("context_with_system", (event, ctx) => {
-    const text = formatEnvironment({
-      cwd: ctx.cwd,
-      platform: process.platform,
-      shell: (shellName ??= basename(getShellConfig().shell)),
-      date: formatLocalDate(new Date()),
-    });
-    return { messages: insertEnvironmentMessage(stripCwdSection(event.messages), text) };
+    environment ??= snapshotEnvironment(ctx.cwd);
+    return {
+      messages: insertEnvironmentMessage(
+        stripCwdSection(event.messages),
+        formatEnvironment(environment),
+      ),
+    };
   });
 }

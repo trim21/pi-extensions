@@ -13,7 +13,7 @@
 ## 3. 验证
 
 - [x] 3.1 运行 `pnpm check`、`pnpm lint`、`pnpm test`，全部通过
-- [ ] 3.2 用 `pi -e ./src/system-prompt/index.ts` 起一个真实会话，确认请求里 env 消息紧跟在 system prompt 之后、跨日（或改系统时间模拟）后 `Date` 更新且 system prompt 不变
+- [x] 3.2 在真实 pi 会话里验证请求（axonhub 请求 350571）：环境消息紧跟 system prompt、`Date` 为请求当天、system prompt 不含 cwd，且其它扩展的 `<magic_context>` section 保留
 
 ## Workflow follow-up
 

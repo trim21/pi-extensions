@@ -71,6 +71,7 @@ function setupRuntime(
     registerFlag: vi.fn(),
     on: vi.fn(),
     registerCommand: vi.fn(),
+    events: { emit: vi.fn(), on: vi.fn() },
   };
   runtime.setup(pi as never);
   return { runtime, pi };
@@ -85,6 +86,21 @@ function fullAccessContext(ui: unknown, abort: () => void = vi.fn(), cwd = proce
     abort,
     ui,
   } as never;
+}
+
+function broadcastSandboxNotice(
+  pi: { on: ReturnType<typeof vi.fn> },
+  hasUI = true,
+): { lines: string[] } | undefined {
+  const call = pi.on.mock.calls.find((c) => c[0] === "session_start");
+  const handler = call?.[1] as (
+    event: unknown,
+    ctx: { cwd: string; hasUI: boolean; ui: unknown },
+  ) => void;
+  const ui = { notify: vi.fn(), setStatus: vi.fn(), theme: { fg: (_c: string, t: string) => t } };
+  handler({}, { cwd: process.cwd(), hasUI, ui });
+  const emit = (pi as unknown as { events: { emit: ReturnType<typeof vi.fn> } }).events.emit;
+  return emit.mock.calls.at(-1)?.[1] as { lines: string[] } | undefined;
 }
 
 function startSession(runtime: BwrapRuntime, pi: { on: ReturnType<typeof vi.fn> }) {
@@ -927,6 +943,31 @@ describe("BwrapRuntime", () => {
         }),
       ).rejects.toThrow(/Invalid bwrap configuration at .*sandbox\.json/);
       expect(readFileSync(configPath, "utf8")).toBe(broken);
+    });
+  });
+
+  describe("sandbox notice", () => {
+    it("broadcasts the filesystem and network modes", () => {
+      const { pi } = setupRuntime();
+      const notice = broadcastSandboxNotice(pi);
+      expect(notice?.lines[0]).toMatch(/^Sandbox: filesystem \S+, network \S+$/);
+    });
+
+    it("marks a fixed sandbox config", () => {
+      const config: BwrapConfig = {
+        fs: { mode: "readonly", writablePaths: [], extraWritablePaths: [], denyPaths: [] },
+        network: { mode: "block", allowlist: [] },
+        extraArgs: [],
+      };
+      const { pi } = setupRuntime(createRequestPolicy(), config);
+      const notice = broadcastSandboxNotice(pi);
+      expect(notice?.lines[0]).toContain("fixed by the agent's declared sandbox config");
+    });
+
+    it("reports headless sessions", () => {
+      const { pi } = setupRuntime();
+      const notice = broadcastSandboxNotice(pi, false);
+      expect(notice?.lines).toContainEqual(expect.stringContaining("headless session"));
     });
   });
 

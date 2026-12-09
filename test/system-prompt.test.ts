@@ -14,6 +14,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SANDBOX_NOTICE_CHANNEL } from "../src/lib/sandbox-notice.js";
 import { formatAgentListSection } from "../src/spawn-agent.js";
 import systemPromptExtension, {
   buildPrompt,
@@ -440,6 +441,18 @@ describe("stripCwdSection", () => {
 
 function createFakePi() {
   const handlers = new Map<string, (event: unknown, ctx?: unknown) => unknown>();
+  const listeners = new Map<string, (data: unknown) => void>();
+  const events = {
+    emit: (channel: string, data: unknown) => {
+      listeners.get(channel)?.(data);
+    },
+    on: (channel: string, listener: (data: unknown) => void) => {
+      listeners.set(channel, listener);
+      return () => {
+        listeners.delete(channel);
+      };
+    },
+  };
   const pi = {
     on: (name: string, handler: (event: unknown, ctx?: unknown) => unknown) => {
       handlers.set(name, handler);
@@ -447,8 +460,9 @@ function createFakePi() {
         handlers.delete(name);
       };
     },
+    events,
   } as unknown as ExtensionAPI;
-  return { handlers, pi };
+  return { events, handlers, pi };
 }
 
 interface PromptOptionsFixture {
@@ -552,6 +566,35 @@ describe("systemPromptExtension", () => {
     expect(headSections).not.toHaveProperty("cwd");
   });
 
+  it("freezes the environment message at session start", () => {
+    vi.setSystemTime(new Date("2026-12-09T23:59:00Z"));
+    const startDate = formatLocalDate(new Date());
+    const { events, handlers, pi } = createFakePi();
+    systemPromptExtension(pi);
+    events.emit(SANDBOX_NOTICE_CHANNEL, {
+      lines: ["Sandbox: filesystem workspace-write, network block"],
+    });
+    handlers.get("session_start")?.({}, { cwd: "/worktrees/proj" });
+
+    // 会话内切模式、跨天：env 保持会话开始时的快照
+    events.emit(SANDBOX_NOTICE_CHANNEL, {
+      lines: ["Sandbox: filesystem allow-all, network allow-all"],
+    });
+    vi.setSystemTime(new Date("2026-12-10T08:00:00Z"));
+
+    const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
+    const result = handlers.get("context_with_system")?.(
+      { messages },
+      { cwd: "/worktrees/other" },
+    ) as { messages?: RequestMessages } | undefined;
+    const environment = result?.messages?.[0];
+
+    expect(environment?.role === "user" ? environment.content : undefined).toBe(
+      "<environment>\nWorking directory: /worktrees/proj\nOS: linux\nShell: bash\n" +
+        `Date: ${startDate}\nSandbox: filesystem workspace-write, network block\n</environment>`,
+    );
+  });
+
   it("requests a cwd-free prompt through context_with_system", () => {
     const { handlers, pi } = createFakePi();
     systemPromptExtension(pi);
@@ -586,6 +629,19 @@ describe("formatEnvironment", () => {
       }),
     ).toBe(
       "<environment>\nWorking directory: /repo/proj\nOS: linux\nShell: bash\nDate: 2026-12-09\n</environment>",
+    );
+  });
+
+  it("appends sandbox lines inside the block", () => {
+    const out = formatEnvironment({
+      cwd: "/repo/proj",
+      platform: "linux",
+      shell: "bash",
+      date: "2026-12-09",
+      sandbox: ["Sandbox: filesystem workspace-write, network block"],
+    });
+    expect(out).toBe(
+      "<environment>\nWorking directory: /repo/proj\nOS: linux\nShell: bash\nDate: 2026-12-09\nSandbox: filesystem workspace-write, network block\n</environment>",
     );
   });
 

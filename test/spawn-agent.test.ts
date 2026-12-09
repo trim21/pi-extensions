@@ -65,6 +65,7 @@ function loadPi(overrides: Record<string, unknown>): never {
     registerCommand: () => false,
     getActiveTools: () => [],
     setActiveTools: () => false,
+    events: { emit: () => false, on: () => false },
     ...overrides,
     on: (event: string, handler: (...args: never[]) => unknown) => {
       if (event === "session_start") {
@@ -387,6 +388,7 @@ describe("子代理工具单元选择", () => {
         registerCommand: vi.fn(),
         getActiveTools: () => [],
         setActiveTools: vi.fn(),
+        events: { emit: vi.fn(), on: vi.fn() },
         exec: vi.fn(),
         on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
           if (event === "session_start") {
@@ -440,6 +442,7 @@ describe("子代理工具单元选择", () => {
         registerCommand: vi.fn(),
         getActiveTools: () => [],
         setActiveTools: vi.fn(),
+        events: { emit: vi.fn(), on: vi.fn() },
         exec: vi.fn(),
         on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
           if (event === "session_start") {
