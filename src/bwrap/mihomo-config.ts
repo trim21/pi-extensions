@@ -1,3 +1,5 @@
+import { isIPv6 } from "node:net";
+
 const FAKEIP_RANGE = "198.18.0.1/16";
 /** mihomo 的拒绝伪 DNS 服务器：即时返回 NXDOMAIN，不查上游、不等超时。 */
 const REJECT_NAMESERVER = "rcode://name_error";
@@ -124,6 +126,8 @@ function parseAllowlistEntry(entry: string): AllowlistEntry {
     // 端口组 (?::(\d+))? 可选：无端口时 at(2) 是 undefined
     const portPart = match.at(2);
     port = portPart === undefined ? undefined : parsePort(portPart);
+  } else if (isIPv6(body)) {
+    throw new Error(`IPv6 addresses must be wrapped in brackets, e.g. "[${body}]:443"`);
   } else {
     const colon = body.lastIndexOf(":");
     if (colon === -1) {
@@ -134,11 +138,8 @@ function parseAllowlistEntry(entry: string): AllowlistEntry {
         throw new Error(`Invalid allowlist entry "${entry}"`);
       }
       host = body.slice(0, colon);
-      if (host.length === 0) {
+      if (host.length === 0 || host.includes(":")) {
         throw new Error(`Invalid allowlist entry "${entry}"`);
-      }
-      if (host.includes(":")) {
-        throw new Error(`IPv6 addresses must be wrapped in brackets, e.g. "[${host}]:${portPart}"`);
       }
       port = parsePort(portPart);
     }
@@ -161,6 +162,13 @@ function parseAllowlistEntry(entry: string): AllowlistEntry {
     throw new Error(`Invalid allowlist entry "${entry}"`);
   }
   return { host, port, subdomains };
+}
+
+/** 校验 allowlist 条目语法；配置加载时调用，避免等到受限网络栈启动才失败。 */
+export function validateAllowlist(allowlist: readonly string[]): void {
+  for (const entry of allowlist) {
+    parseAllowlistEntry(entry);
+  }
 }
 
 /** IP 条目的 mihomo 规则（IPv6 用 IP-CIDR6；no-resolve 跳过反向解析）。 */
