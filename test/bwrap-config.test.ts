@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { loadBwrapConfig } from "../src/bwrap/core.js";
+import { completeBwrapConfig, loadBwrapConfig } from "../src/bwrap/core.js";
 
 async function configPaths() {
   const directory = await mkdtemp(join(tmpdir(), "bwrap-config-"));
@@ -63,6 +63,24 @@ describe("loadBwrapConfig", () => {
     const load = () => loadBwrapConfig(directory, { global, project });
     expect(load).toThrow(`Invalid bwrap configuration at ${project}`);
     expect(load).toThrow(/\/extraArgs\/1: /);
+  });
+
+  it("raises for an invalid allowlist entry with the file path", async () => {
+    const { directory, global, project } = await configPaths();
+    await writeFile(
+      project,
+      JSON.stringify({ network: { mode: "limited", allowlist: ["fe80::abc"] } }),
+    );
+
+    const load = () => loadBwrapConfig(directory, { global, project });
+    expect(load).toThrow(`Invalid bwrap configuration at ${project}`);
+    expect(load).toThrow(/\[fe80::abc\]:443/);
+  });
+
+  it("validates allowlist entries from non-file config sources", () => {
+    expect(() =>
+      completeBwrapConfig({ network: { mode: "limited", allowlist: ["2001:db8::1"] } }),
+    ).toThrow(/\[2001:db8::1\]:443/);
   });
 
   it("ignores unknown configuration properties", async () => {

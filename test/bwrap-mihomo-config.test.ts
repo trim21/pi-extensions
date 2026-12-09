@@ -161,10 +161,16 @@ describe("generateMihomoConfig", () => {
     expect(() => generateMihomoConfig({ allowlist: [":80"], dnsServers: ["192.168.2.1"] })).toThrow(
       /Invalid allowlist entry/,
     );
-    // 裸 IPv6（无方括号）报错并提示用 [] 包裹
+    // 裸 IPv6（无方括号）报错并提示用 [] 包裹；提示里的示例必须是合法写法
     expect(() => generateMihomoConfig({ allowlist: ["::1"], dnsServers: ["192.168.2.1"] })).toThrow(
       /wrapped in brackets/,
     );
+    expect(() =>
+      generateMihomoConfig({ allowlist: ["fe80::abc"], dnsServers: ["192.168.2.1"] }),
+    ).toThrow(/\[fe80::abc\]:443/);
+    expect(() =>
+      generateMihomoConfig({ allowlist: ["2001:db8::"], dnsServers: ["192.168.2.1"] }),
+    ).toThrow(/\[2001:db8::\]:443/);
     // 含逗号/括号等规则注入字符的域名报错
     expect(() =>
       generateMihomoConfig({ allowlist: ["a,b.com"], dnsServers: ["192.168.2.1"] }),

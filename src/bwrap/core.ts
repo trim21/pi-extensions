@@ -11,6 +11,7 @@ import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { expandHome } from "../lib/path.js";
 import { stringEnum } from "../lib/string-enum.js";
 import { type ApprovalRule } from "./approval-rules.js";
+import { validateAllowlist } from "./mihomo-config.js";
 import { type NetworkStack, resolveDnsServers, startNetworkStack } from "./network-stack.js";
 
 const PROTECTED_DIRS = [".pi", ".agent"];
@@ -165,7 +166,9 @@ export function resolveBwrap(config: BwrapConfig): ResolvedBwrap {
  * frontmatter 等非文件来源的配置使用（配置的加载/构造与沙箱创建解耦）。
  */
 export function completeBwrapConfig(file: BwrapConfigFile): BwrapConfig {
-  return Value.Parse(bwrapConfigSchema, deepMerge(DEFAULT_CONFIG, file));
+  const config = Value.Parse(bwrapConfigSchema, deepMerge(DEFAULT_CONFIG, file));
+  validateAllowlist(config.network.allowlist);
+  return config;
 }
 
 function deepMerge(base: BwrapConfig, overrides: BwrapConfigFile): BwrapConfig {
@@ -199,7 +202,9 @@ function parseBwrapConfigFile(path: string): BwrapConfigFile {
     throw new Error(`Invalid bwrap configuration at ${path}: ${String(error)}`, { cause: error });
   }
   try {
-    return parseWithSchema(bwrapConfigFileSchema, raw);
+    const parsed = parseWithSchema(bwrapConfigFileSchema, raw);
+    validateAllowlist(parsed.network?.allowlist ?? []);
+    return parsed;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`Invalid bwrap configuration at ${path}: ${detail}`, { cause: error });
