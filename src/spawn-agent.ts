@@ -89,6 +89,7 @@ import {
   loadSpawnAgentConfig,
 } from "./spawn-agent-agents.js";
 import { createSubagentProgress, formatTokens } from "./spawn-agent-progress.js";
+import { registerEnvironmentMessage } from "./system-prompt/index.js";
 
 // ── constants ────────────────────────────────────────────────────────────────
 
@@ -327,11 +328,12 @@ export type SessionFactory = (
 /**
  * Create the subagent session via the pi SDK: an in-memory session (no disk
  * session recovery or persistence, same as the old --no-session child), a
- * resource loader with no extensions except two inline factories — the
+ * resource loader with no extensions except three inline factories — the
  * request-headers one (so provider requests carry this subagent session's
- * Thread-Id) and our own tool factory (equivalent to --no-extensions) — and
- * the parent UI bound directly so subagent extensions show their dialogs in
- * the parent without RPC.
+ * Thread-Id), the environment-message one (so the subagent sees its cwd, OS,
+ * shell, date and fixed sandbox), and our own tool factory (equivalent to
+ * --no-extensions) — and the parent UI bound directly so subagent extensions
+ * show their dialogs in the parent without RPC.
  */
 export async function createSubagentSession(
   agent: AgentConfig,
@@ -345,7 +347,13 @@ export async function createSubagentSession(
     agentDir: getAgentDir(),
     settingsManager,
     noExtensions: true,
-    extensionFactories: [requestHeaders, subagentToolsExtension(agent, tools)],
+    // 工具工厂先注册 bwrap 的 session_start（它广播沙箱通告），环境注入的
+    // session_start 必须排在后面才能拿到同一会话的沙箱行。
+    extensionFactories: [
+      requestHeaders,
+      subagentToolsExtension(agent, tools),
+      registerEnvironmentMessage,
+    ],
     appendSystemPrompt: agent.systemPrompt ? [agent.systemPrompt] : undefined,
   });
   await loader.reload();

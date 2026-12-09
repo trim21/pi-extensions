@@ -144,21 +144,16 @@ bash 命令在沙箱内执行，可写文件系统边界由 **fs 模式**决定�
 #### Scenario: 模式可经命令切换
 
 - **WHEN** 运行 `/bwrap-fs-readonly`、`/bwrap-fs-workspace-write`、`/bwrap-fs-allow-all`、`/bwrap-network-block`、`/bwrap-network-limited`、`/bwrap-network-allow-all`
-- **THEN** 对应轴当前会话的取值即时切换并写入会话记录（`/bwrap` 查看现状，`/bwrap-reload` 重读配置文件；网络栈由每条命令按当前配置现建现停，没有常驻实例需要重建）
+- **THEN** 对应轴当前会话的取值即时切换并写入会话记录（`/bwrap` 查看现状；网络栈由每条命令按当前配置现建现停，没有常驻实例需要重建）
 
 ### Requirement: 沙箱状态在会话内持久化
 
-fs / network 模式与 `/bwrap-deny-request` 开关 MUST 作为不进入模型上下文的会话记录持久化；resume / fork 时 MUST 恢复记录中的值，MUST NOT 回到配置文件默认值。没有记录（新会话，或记录被压缩裁掉）时 MUST 按全局/项目配置解析。`/bwrap-reload` MUST 丢弃会话内覆盖值、按配置文件重新解析，并把解析结果写成新的记录，避免后续 resume 复活旧值。固定沙箱 MUST NOT 恢复记录值，始终以声明配置为准。
+fs / network 模式与 `/bwrap-deny-request` 开关 MUST 作为不进入模型上下文的会话记录持久化；resume / fork 时 MUST 恢复记录中的值，MUST NOT 回到配置文件默认值。没有记录（新会话，或记录被压缩裁掉）时 MUST 按全局/项目配置解析。没有用于丢弃会话内覆盖值的命令：要回到配置文件的值需新建会话。固定沙箱 MUST NOT 恢复记录值，始终以声明配置为准。
 
 #### Scenario: resume 恢复切换后的模式
 
 - **WHEN** 会话内切到 `allow-all` 后退出，再 resume 或 fork 该会话
 - **THEN** 沙箱仍为 `allow-all`，`/bwrap-deny-request` 的开关状态同样保留
-
-#### Scenario: reload 回到配置
-
-- **WHEN** 已切到 `allow-all` 后运行 `/bwrap-reload`
-- **THEN** 模式回到配置文件的值，之后 resume 也保持该值
 
 #### Scenario: 固定沙箱忽略记录
 
@@ -267,7 +262,7 @@ Bash 工具执行命令时的环境 MUST 由执行层自己的基础值（`HOME`
 - **bwrap argv 组装**：`--new-session --die-with-parent --unshare-user --unshare-pid` 建立独立会话与 user/pid namespace，`--dev /dev --proc /proc` 挂载设备与 procfs，`--ro-bind / /` 只读挂载整个根，然后按配置叠加 `--bind-try`（可写路径，不存在自动忽略）、`--ro-bind-try`（保护目录）、`--tmpfs` / `/dev/null` 覆盖（denyPaths）；指定 uid/gid 时追加 `--uid` / `--gid`，`network: "block"` 追加 `--unshare-net`。完整命令行（含 `nsenter` 前缀）由 `invocationArgv` 一处产出，`--print-args` 预览与实际执行共用它。
 - **执行路径的错误语义**：`execArgv` 是唯一的子进程生命周期实现——命令以独立进程组启动，超时与取消都终止整组，超时抛 `TimeoutError`（`message` 为 `timeout:<秒>`）、取消抛 `signal.reason`（默认 AbortError）；启动失败立即结束并清掉已排定的超时定时器。沙箱路径的 `execInvocation` 与不经沙箱的 `createLocalBashOperations` 共用它，语义不因网络模式或是否沙箱而变；两边的环境都取自 `shellBaseEnv`。
 - **模式解析**（`resolveBwrap`）：fs 与 network 是两个独立轴；仅当两者都为 `allow-all` 时 `bwrapEnabled` 为 false、命令不经 bwrap 直接本地执行。`readonly` 清空 `writablePaths` 与 `extraWritablePaths`，`workspace-write` 用配置的可写路径，`allow-all` 把整棵根挂成可写（保护绑定随之取消）。headless 会话不强制模式，只在需要用户审批时按拒绝处理（无 UI 可弹框）。Windows 上每条命令都走审批；bwrap 缺失时 fail-closed。
-- **审批**：`dangerouslyDisableSandbox` 命令的判定由 `createApprovalRuleSet`（`src/bwrap/approval-rules.ts`）独占——`evaluate` 给出 allow / deny / 交人审（用 tree-sitter 解析命令并按命令原文做通配匹配，含嵌套 `$(...)` 内的命令；deny 优先、allow 需全链命中、含输出重定向 `>` / `>>` / `&>` / `>&file` 时不自动放行、单条命令上靠后的规则优先）；审批子菜单只列 `pendingPatterns`（候选模式去重后仍未命中 allow 的），候选模式由 BashArity 归一生成（`git checkout main` → `git checkout *`），只用于建议、不参与 `evaluate` 匹配；用户勾选后由 `addAllowRules` 追加并调用注入的 `persist` 落盘。主决策与规则子菜单的对话框返回值契约由 `src/lib/ui.ts` 的 `selectWithOptionalInput` / `selectMultiple` 实现（契约见 `approval-ui`）。规则集的三条协作方（规则 getter、候选模式生成、持久化实现）都由 runtime 注入：规则 getter 让它跟随 `resolved` 的替换（`/bwrap-reload`、`/bwrap-fs-*`）而不必重建，持久化实现把项目配置文件写回与缓存刷新留在 runtime。
+- **审批**：`dangerouslyDisableSandbox` 命令的判定由 `createApprovalRuleSet`（`src/bwrap/approval-rules.ts`）独占——`evaluate` 给出 allow / deny / 交人审（用 tree-sitter 解析命令并按命令原文做通配匹配，含嵌套 `$(...)` 内的命令；deny 优先、allow 需全链命中、含输出重定向 `>` / `>>` / `&>` / `>&file` 时不自动放行、单条命令上靠后的规则优先）；审批子菜单只列 `pendingPatterns`（候选模式去重后仍未命中 allow 的），候选模式由 BashArity 归一生成（`git checkout main` → `git checkout *`），只用于建议、不参与 `evaluate` 匹配；用户勾选后由 `addAllowRules` 追加并调用注入的 `persist` 落盘。主决策与规则子菜单的对话框返回值契约由 `src/lib/ui.ts` 的 `selectWithOptionalInput` / `selectMultiple` 实现（契约见 `approval-ui`）。规则集的三条协作方（规则 getter、候选模式生成、持久化实现）都由 runtime 注入：规则 getter 让它跟随 `resolved` 的替换（`/bwrap-fs-*` / `/bwrap-network-*`）而不必重建，持久化实现把项目配置文件写回与缓存刷新留在 runtime。
 - **配置加载**：`~/.pi/agent/sandbox.json`（全局）与 `.pi/sandbox.json`（项目）合并，项目优先；fs / network 可用 `/bwrap-fs-*` / `/bwrap-network-*` 命令运行时切换。默认值为 `fs.mode: workspace-write`、`fs.writablePaths: [".", "/tmp"]`、`network.mode: block`、`extraArgs: []`；`bwrapPath`、`network.mihomoPath`、`network.slirp4netnsPath` 可覆盖二进制路径。审批规则可经 `/bwrap-deny-request` 与 `/bwrap-allow-request` 切换本会话的拒绝/放行策略。固定沙箱（子代理 frontmatter 声明的配置）不注册 `/bwrap-*` 命令，避免切模式放宽声明的沙箱。
 
 涉及文件：`src/bwrap/core.ts`、`src/bwrap/exec.ts`、`src/bwrap/sandbox.ts`、`src/bwrap/runtime.ts`、`src/lib/ui.ts`。

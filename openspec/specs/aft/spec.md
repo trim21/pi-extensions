@@ -163,7 +163,7 @@ aft 引擎自带备份、undo 栈、命名 checkpoint 以及 `safety` / `delete`
 #### Scenario: 巡检工具不注册
 
 - **WHEN** 模型需要 dead code / unused exports 结论
-- **THEN** 本仓库不注册 `aft_inspect`：其结论依赖与 callgraph 同一个存储，且锁定的 0.59 引擎不报告尚未扫描的分类，空结果无法与"确实没有"区分
+- **THEN** 本仓库不注册 `aft_inspect`：不接入 AFT 的 dead code / unused exports 全仓库巡检；符号级检视由独立的 LSP 工具（definition / reference / hover）提供
 
 ### Requirement: 工具清单与 prompt 文档一致
 
