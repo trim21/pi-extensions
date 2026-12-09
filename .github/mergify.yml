@@ -16,6 +16,20 @@ pull_request_rules:
         toggle:
           - conflict
 
+  # renovate 的标签来自 renovate.json，dependabot 不带；依赖升级 PR 统一由这里补标签，
+  # 显式标了 ci:manual-merge 的（如 pi 相关升级）仍被下面的合并规则拦住
+  - name: label dependency updates for auto-merge
+    conditions:
+      - or:
+          - "author=renovate[bot]"
+          - "author=dependabot[bot]"
+      - label=dependencies
+      - label!=ci:manual-merge
+    actions:
+      label:
+        add:
+          - ci:auto-merge
+
   - name: automatic merge
     conditions:
       - base=master
