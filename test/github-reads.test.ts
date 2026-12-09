@@ -159,6 +159,19 @@ describe("release", () => {
     expect(calls[0]).toContain("/releases/latest");
   });
 
+  it("limit 超过 100 时按 100 分页并继续翻页", async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => ({ tag_name: `v${i}` }));
+    const page2 = Array.from({ length: 60 }, (_, i) => ({ tag_name: `w${i}` }));
+    const { reads, calls } = setup({
+      "repos/o/r/releases?per_page=100&page=2": { body: page2 },
+      "repos/o/r/releases": { body: page1 },
+    });
+
+    expect(await reads.listReleases("o", "r", 150)).toHaveLength(150);
+    expect(calls[0]).toContain("per_page=100");
+    expect(calls[1]).toContain("page=2");
+  });
+
   it("给了 tag 时按 tag 取，并支持列表 limit", async () => {
     const { reads, calls } = setup({
       "repos/o/r/releases/tags/v1.2.3": { body: { tag_name: "v1.2.3" } },
