@@ -144,7 +144,31 @@ bash 命令在沙箱内执行，可写文件系统边界由 **fs 模式**决定�
 #### Scenario: 模式可经命令切换
 
 - **WHEN** 运行 `/bwrap-fs-readonly`、`/bwrap-fs-workspace-write`、`/bwrap-fs-allow-all`、`/bwrap-network-block`、`/bwrap-network-limited`、`/bwrap-network-allow-all`
-- **THEN** 对应轴当前会话的取值即时切换（`/bwrap` 查看现状，`/bwrap-reload` 重读配置文件；网络栈由每条命令按当前配置现建现停，没有常驻实例需要重建）
+- **THEN** 对应轴当前会话的取值即时切换并写入会话记录（`/bwrap` 查看现状，`/bwrap-reload` 重读配置文件；网络栈由每条命令按当前配置现建现停，没有常驻实例需要重建）
+
+### Requirement: 沙箱状态在会话内持久化
+
+fs / network 模式与 `/bwrap-deny-request` 开关 MUST 作为不进入模型上下文的会话记录持久化；resume / fork 时 MUST 恢复记录中的值，MUST NOT 回到配置文件默认值。没有记录（新会话，或记录被压缩裁掉）时 MUST 按全局/项目配置解析。`/bwrap-reload` MUST 丢弃会话内覆盖值、按配置文件重新解析，并把解析结果写成新的记录，避免后续 resume 复活旧值。固定沙箱 MUST NOT 恢复记录值，始终以声明配置为准。
+
+#### Scenario: resume 恢复切换后的模式
+
+- **WHEN** 会话内切到 `allow-all` 后退出，再 resume 或 fork 该会话
+- **THEN** 沙箱仍为 `allow-all`，`/bwrap-deny-request` 的开关状态同样保留
+
+#### Scenario: reload 回到配置
+
+- **WHEN** 已切到 `allow-all` 后运行 `/bwrap-reload`
+- **THEN** 模式回到配置文件的值，之后 resume 也保持该值
+
+#### Scenario: 固定沙箱忽略记录
+
+- **WHEN** 固定沙箱（子代理声明的配置）的会话分支上存在更宽松的记录
+- **THEN** 模式仍按声明配置执行
+
+#### Scenario: 新会话使用配置默认值
+
+- **WHEN** 新建一个没有任何记录的会话
+- **THEN** 模式按全局/项目配置文件解析，`/bwrap-deny-request` 关闭
 
 ### Requirement: 沙箱命令的预览与执行一致
 
