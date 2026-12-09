@@ -372,17 +372,17 @@ export function describeSandbox(
 
 /**
  * 用户在审批框选「Run this in sandbox」拒绝提权后，命令输出后附带的系统提醒：
- * 说明命令在沙盒内执行及其作用域，成功与失败都附上。此时 describeSandbox 的
+ * 只说明用户决定把命令放在沙盒内执行，成功与失败都附上，让模型重新判断这条
+ * 命令是否真的需要完整权限，而不是直接再要一次提权。此时 describeSandbox 的
  * 状态块不再附——提权请求刚被用户拒绝，再提示 dangerouslyDisableSandbox 只会
- * 诱导重复请求，作用域描述由本提醒承担。
+ * 诱导重复请求。
  */
-function describeSandboxChoice(resolved: ResolvedBwrap): string {
-  return [
-    "<system-reminder>",
-    `The user ran this command in the sandbox instead of approving unsandboxed execution: ${describeLimits(resolved)}.`,
-    "</system-reminder>",
-  ].join("\n");
-}
+const SANDBOX_CHOICE_REMINDER = [
+  "<system-reminder>",
+  "The user chose to run this command in the sandbox instead of approving unsandboxed execution.",
+  "Reconsider whether this command needs full permissions before requesting them again.",
+  "</system-reminder>",
+].join("\n");
 
 /** 失败结果里附加的沙箱状态块；未沙箱执行（hint 为 undefined）时没有这一块。 */
 export function sandboxHintBlock(hint: string | undefined): { type: "text"; text: string }[] {
@@ -613,12 +613,12 @@ export class BwrapRuntime {
       this.mihomoPath = runtime.mihomoPath;
     }
     // 命令失败时附带的沙箱状态（写边界 + 网络层级），由上层拼进错误文本。
-    // 用户选「Run this in sandbox」时不附：沙箱作用域改由 sandboxReminder 说明
+    // 用户选「Run this in sandbox」时不附：提权刚被拒绝，状态块里的 escape hatch 会诱导重复请求
     const sandboxHint = userChoseSandbox
       ? undefined
       : describeSandbox(runtime, local, this.config !== undefined);
     // 提权被拒、命令在沙盒内执行的系统提醒：成功与失败都由上层附上
-    const sandboxReminder = userChoseSandbox ? describeSandboxChoice(runtime) : undefined;
+    const sandboxReminder = userChoseSandbox ? SANDBOX_CHOICE_REMINDER : undefined;
     // 计时起点放在审批之后：审批弹窗的等待时长属于用户 UI 操作，不是命令运行时间
     const startedAt = Date.now();
     await using output = new BashOutput(request.ctx.sessionManager.getSessionId());
