@@ -139,18 +139,16 @@ export function registerSessionTools(bus: ToolBus, pi: ExtensionAPI): void {
     promptSnippet: "Plan and track work with a task list",
     parameters: todoSchema,
     execute(_id, params, _signal, _onUpdate, ctx) {
-      const todos = params.todos.map((todo) => ({
-        content: todo.content.trim(),
-        status: todo.status,
-        activeForm: todo.activeForm.trim(),
-      }));
-      if (todos.some((todo) => todo.content === "" || todo.activeForm === "")) {
-        throw new Error("Todo content and activeForm must not be blank.");
-      }
-      const inProgress = todos.filter((todo) => todo.status === "in_progress");
-      if (inProgress.length > 1) {
-        throw new Error("Only one todo may be in_progress at a time.");
-      }
+      const todos = params.todos
+        .map((todo) => {
+          const content = todo.content.trim();
+          return {
+            content,
+            status: todo.status,
+            activeForm: todo.activeForm.trim() || content,
+          };
+        })
+        .filter((todo) => todo.content !== "");
       ctx.ui.setWidget("claude-code-todos", formatTodos(todos));
       return Promise.resolve({
         content: [

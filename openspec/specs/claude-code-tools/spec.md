@@ -96,6 +96,11 @@ Claude Code 风格工具集（大写 `Read` / `Edit` / `Write` / `Bash` / `Grep`
 - **WHEN** 传入完整 todo 列表
 - **THEN** 整体替换当前列表；每项含 `content` / `status`（`pending` / `in_progress` / `completed`）/ `activeForm`（无优先级字段）
 
+#### Scenario: 输入归一化
+
+- **WHEN** 传入的条目含首尾空白、空 `activeForm` 或空白 `content`
+- **THEN** trim `content` 与 `activeForm`；`activeForm` 为空时回退到 `content`；trim 后为空的条目丢弃；`status` 原样保留
+
 ### Requirement: AskUserQuestion 提问
 
 阻塞式提问工具。
@@ -119,6 +124,6 @@ Claude Code 风格工具集（大写 `Read` / `Edit` / `Write` / `Bash` / `Grep`
 - **Grep**：`src/claude-code/grep.ts`，支持 `files_with_matches` / `content` / `count` 输出模式与行号。
 - **Glob**：`src/claude-code/glob.ts`，文件模式匹配。
 - **Bash**：与 opencode 风格 `bash` 共用 bwrap 沙箱实现（`src/bwrap/`）。
-- **TodoWrite / AskUserQuestion**：`src/claude-code/session-tools.ts`，语义与 opencode 风格一致（完整替换 / 阻塞提问）。
+- **TodoWrite / AskUserQuestion**：`src/claude-code/session-tools.ts`。TodoWrite 是完整替换并做输入归一化（trim、`activeForm` 回退 `content`、空白条目不落盘，`status` 原样保留）；AskUserQuestion 为阻塞提问。两者不承诺与 opencode 风格逐点一致。
 
 涉及文件：`src/claude-code/`（index.ts / common.ts / files.ts / edit-match.ts / edit-utils.ts / search.ts / grep.ts / glob.ts / shell.ts / session-tools.ts）。
