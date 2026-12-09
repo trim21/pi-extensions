@@ -12,6 +12,9 @@ import { Value } from "typebox/value";
 /** 沙箱说明频道；同进程内 system-prompt 入口订阅。 */
 export const SANDBOX_NOTICE_CHANNEL = "bwrap:sandbox-notice";
 
+/** 沙箱说明的会话记录类型：bwrap 写入，system-prompt 从当前分支读取。 */
+export const SANDBOX_NOTICE_ENTRY = "bwrap:sandbox-notice";
+
 const sandboxNoticeSchema = Type.Object({ lines: Type.Array(Type.String()) });
 
 export type SandboxNotice = Static<typeof sandboxNoticeSchema>;

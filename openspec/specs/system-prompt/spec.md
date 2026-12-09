@@ -66,7 +66,7 @@ system prompt MUST 以会话 cwd 为基准渲染项目内资源路径，使同�
 
 ### Requirement: 环境信息以独立 user 消息注入
 
-system prompt MUST 保持静态，不因日期变化而改变。工作目录、OS、shell 与日期 MUST 作为一条独立的 `role: "user"` 合成消息，紧跟 leading system message 之后发给模型。内容 MUST 在会话开始时定稿（日期取会话开始时的本地日期），会话内 MUST NOT 随请求变化；每次 provider 请求注入一条，MUST NOT 写入聊天历史，MUST NOT 替换或丢弃 leading system message。定稿内容 MUST 作为不进入模型上下文的会话记录持久化；resume / fork 时 MUST 复用该记录，不重新取日期、cwd 或沙箱状态。只有记录不存在（新会话，或记录已被压缩裁掉）时才重新生成并写入。
+system prompt MUST 保持静态，不因日期变化而改变。工作目录、OS、shell 与日期 MUST 作为一条独立的 `role: "user"` 合成消息，紧跟 leading system message 之后发给模型。内容 MUST 在会话开始时定稿（日期取会话开始时的本地日期）；若沙箱通告此时尚未写入，则推迟到首次请求，仍使用 session_start 捕获的 cwd 与日期。会话内 MUST NOT 随请求变化；每次 provider 请求注入一条，MUST NOT 写入聊天历史，MUST NOT 替换或丢弃 leading system message。定稿内容 MUST 作为不进入模型上下文的会话记录持久化；resume / fork 时 MUST 复用该记录，不重新取日期、cwd 或沙箱状态。只有记录不存在（新会话，或记录已被压缩裁掉）时才重新生成并写入。
 
 #### Scenario: 环境消息紧跟 system prompt
 
@@ -122,12 +122,17 @@ system prompt MUST 保持静态，不因日期变化而改变。工作目录、O
 
 ### Requirement: 沙箱状态随环境消息下发
 
-bwrap 的运行状态 MUST NOT 写入 system prompt；它 MUST 以 `Sandbox:` 说明行出现在 `<environment>` 消息里，取会话开始时的快照，会话内模式切换 MUST NOT 改变它。说明行 MUST 至少给出文件系统与网络模式；会改变模型可选行为的限制（bwrap 不可用、headless 无法审批）MUST 各占一条说明行。会话内后续的模式或审批变化 MUST 通过命令结果里的提示与切换消息告知模型，不重复写进环境消息。
+bwrap 的运行状态 MUST NOT 写入 system prompt；它 MUST 以 `Sandbox:` 说明行出现在 `<environment>` 消息里，取会话开始时的快照，会话内模式切换 MUST NOT 改变它。bwrap MUST 把说明行写成不进入模型上下文的会话记录；`<environment>` 生成时 MUST 从当前分支读取最后一条说明，MUST NOT 依赖扩展加载顺序。说明行 MUST 至少给出文件系统与网络模式；会改变模型可选行为的限制（bwrap 不可用、headless 无法审批）MUST 各占一条说明行。会话内后续的模式或审批变化 MUST 通过命令结果里的提示与切换消息告知模型，不重复写进环境消息。
 
 #### Scenario: 模式行
 
 - **WHEN** bwrap 可用且会话未固定沙箱配置
 - **THEN** 环境消息含一行 `Sandbox: filesystem <fs>, network <network>`
+
+#### Scenario: 通知晚于 system-prompt 的 session_start
+
+- **WHEN** system-prompt 的 session_start 先于 bwrap 执行，沙箱通知随后才写入分支
+- **THEN** 首次请求仍从分支读到该通知，`<environment>` 包含对应的 `Sandbox:` 行
 
 #### Scenario: 固定沙箱标注
 

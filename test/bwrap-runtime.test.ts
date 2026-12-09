@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { createEventBus, createLocalBashOperations } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SANDBOX_NOTICE_ENTRY } from "../src/lib/sandbox-notice.js";
+
 vi.mock("../src/bwrap/core.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/bwrap/core.js")>();
   return {
@@ -172,6 +174,13 @@ describe("BwrapRuntime", () => {
     expect(pi.registerCommand).toHaveBeenCalledWith("bwrap-network-block", expect.any(Object));
     expect(pi.registerCommand).toHaveBeenCalledWith("bwrap-deny-request", expect.any(Object));
     expect(pi.registerCommand).toHaveBeenCalledWith("bwrap-allow-request", expect.any(Object));
+  });
+
+  it("persists the sandbox notice as a session entry", () => {
+    const { runtime, pi } = setupRuntime();
+    const notice = startSession(runtime, pi);
+
+    expect(pi.appendEntry).toHaveBeenCalledWith(SANDBOX_NOTICE_ENTRY, notice);
   });
 
   describe("bwrap binary unavailable", () => {

@@ -121,6 +121,7 @@ async function loadEntry(
     registerEntryRenderer: vi.fn(),
     getActiveTools: () => [],
     setActiveTools: vi.fn(),
+    appendEntry: vi.fn(),
     events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {

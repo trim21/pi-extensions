@@ -87,12 +87,15 @@ export const TOOL_UNITS: Record<FileIoToolset, readonly ToolUnit[]> = {
 /** 子代理声明的工具名对应哪一套文件 IO 工具集：出现哪一套的名字就用哪一套。 */
 export function toolsetsForToolNames(toolNames: readonly string[]): FileIoToolset | undefined {
   const declared = new Set(toolNames);
-  for (const kind of ["claude-code", "opencode"] as const) {
-    if (TOOL_UNITS[kind].some((unit) => unit.tools.some((name) => declared.has(name)))) {
-      return kind;
-    }
+  const matches = (["claude-code", "opencode"] as const).filter((kind) =>
+    TOOL_UNITS[kind].some((unit) => unit.tools.some((name) => declared.has(name))),
+  );
+  if (matches.length > 1) {
+    throw new Error(
+      `tools mix claude-code (Read/Edit/...) and opencode (read/edit/...) names: ${[...declared].join(", ")}. Use one naming style.`,
+    );
   }
-  return undefined;
+  return matches[0];
 }
 
 /** 挑出覆盖到声明工具名的单元。 */

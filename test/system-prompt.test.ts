@@ -14,7 +14,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SANDBOX_NOTICE_CHANNEL } from "../src/lib/sandbox-notice.js";
+import { SANDBOX_NOTICE_CHANNEL, SANDBOX_NOTICE_ENTRY } from "../src/lib/sandbox-notice.js";
 import { formatAgentListSection } from "../src/spawn-agent.js";
 import systemPromptExtension, {
   buildPrompt,
@@ -556,7 +556,7 @@ describe("systemPromptExtension", () => {
     const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
     const result = handlers.get("context_with_system")?.(
       { messages },
-      { cwd: "/worktrees/other" },
+      sessionCtx("/worktrees/other"),
     ) as { messages?: RequestMessages } | undefined;
     const environment = result?.messages?.[0];
 
@@ -577,12 +577,42 @@ describe("systemPromptExtension", () => {
 
     handlers.get("session_start")?.({}, sessionCtx("/sub/proj"));
     const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
-    const result = handlers.get("context_with_system")?.({ messages }, { cwd: "/sub/proj" }) as
+    const result = handlers.get("context_with_system")?.({ messages }, sessionCtx("/sub/proj")) as
       { messages?: RequestMessages } | undefined;
 
     expect(
       result?.messages?.[0]?.role === "user" ? result.messages[0].content : undefined,
     ).toContain("<environment>\nWorking directory: /sub/proj\n");
+  });
+
+  it("reads the sandbox notice from the branch when session_start ran first", () => {
+    vi.setSystemTime(new Date("2026-12-09T12:00:00Z"));
+    const { appendEntry, handlers, pi } = createFakePi();
+    registerEnvironmentMessage(pi);
+    // system-prompt 的 session_start 先跑：此时还没有沙箱通告，先不定稿
+    handlers.get("session_start")?.({}, sessionCtx("/proj", []));
+    expect(appendEntry).not.toHaveBeenCalled();
+
+    // bwrap 随后把通告写进当前分支
+    const branch = [
+      {
+        type: "custom",
+        customType: SANDBOX_NOTICE_ENTRY,
+        data: { lines: ["Sandbox: filesystem readonly, network block"] },
+      },
+    ];
+    const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
+    const result = handlers.get("context_with_system")?.(
+      { messages },
+      sessionCtx("/proj", branch),
+    ) as { messages?: RequestMessages } | undefined;
+
+    expect(
+      result?.messages?.[0]?.role === "user" ? result.messages[0].content : undefined,
+    ).toContain("Sandbox: filesystem readonly, network block");
+    expect(appendEntry).toHaveBeenCalledWith("system-prompt:environment", {
+      text: expect.stringContaining("Sandbox: filesystem readonly, network block"),
+    });
   });
 
   it("reuses the recorded environment after resume", () => {
@@ -601,7 +631,7 @@ describe("systemPromptExtension", () => {
     const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
     const result = handlers.get("context_with_system")?.(
       { messages },
-      { cwd: "/worktrees/other" },
+      sessionCtx("/worktrees/other"),
     ) as { messages?: RequestMessages } | undefined;
 
     expect(appendEntry).not.toHaveBeenCalled();
@@ -625,7 +655,7 @@ describe("systemPromptExtension", () => {
 
     const result = handlers.get("context_with_system")?.(
       { messages },
-      { cwd: "/worktrees/proj" },
+      sessionCtx("/worktrees/proj"),
     ) as { messages?: RequestMessages } | undefined;
     const head = result?.messages?.[0];
 
@@ -718,7 +748,7 @@ describe("extension handlers", () => {
     const user = { role: "user", content: "hi", timestamp: 1 };
     const context = handlers.get("context_with_system")?.(
       { messages: [system, user] },
-      { cwd: "/proj" },
+      sessionCtx("/proj"),
     ) as
       | { messages?: { role: string; content?: unknown; sections?: Record<string, string> }[] }
       | undefined;

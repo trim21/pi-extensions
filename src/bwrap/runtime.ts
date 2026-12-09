@@ -23,7 +23,12 @@ import { isUnknownArray } from "../lib/narrow.js";
 import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { formatDisplayPath } from "../lib/path.js";
 import { createRequestPolicy, type RequestPolicy } from "../lib/request-policy.js";
-import { createSandboxNotice, SANDBOX_NOTICE_CHANNEL } from "../lib/sandbox-notice.js";
+import {
+  createSandboxNotice,
+  SANDBOX_NOTICE_CHANNEL,
+  SANDBOX_NOTICE_ENTRY,
+  type SandboxNotice,
+} from "../lib/sandbox-notice.js";
 import { stringEnum } from "../lib/string-enum.js";
 import { type SelectAction, selectMultiple, selectWithOptionalInput } from "../lib/ui.js";
 import {
@@ -488,7 +493,7 @@ export class BwrapRuntime {
       if (process.platform === "win32") {
         // Windows 没有 bubblewrap：不做 bwrap 检测、不显示 bwrap 状态，
         // 每条 bash 命令在 execute 时逐条人工审批，模型无需知道 bwrap 的存在。
-        pi.events.emit(SANDBOX_NOTICE_CHANNEL, createSandboxNotice(this.sandboxNoticeLines(ctx)));
+        this.publishSandboxNotice(pi, ctx);
         ctx.ui.notify("Every bash command requires user approval before it runs.", "info");
         return;
       }
@@ -505,13 +510,13 @@ export class BwrapRuntime {
           // opts out via /bwrap-fs-allow-all and /bwrap-network-allow-all.
           this.bwrapUnavailable = true;
           this.resolved = undefined;
-          pi.events.emit(SANDBOX_NOTICE_CHANNEL, createSandboxNotice(this.sandboxNoticeLines(ctx)));
+          this.publishSandboxNotice(pi, ctx);
           ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("error", "bwrap: unavailable"));
           ctx.ui.notify(error instanceof Error ? error.message : "bwrap not found", "error");
           return;
         }
       }
-      pi.events.emit(SANDBOX_NOTICE_CHANNEL, createSandboxNotice(this.sandboxNoticeLines(ctx)));
+      this.publishSandboxNotice(pi, ctx);
       ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("accent", this.statusLabel(runtime)));
       ctx.ui.notify(
         runtime.bwrapEnabled
@@ -1065,6 +1070,16 @@ export class BwrapRuntime {
   /** 模式文案：fs 与 network 两轴。 */
   private modeText(runtime: ResolvedBwrap): string {
     return `fs: ${runtime.fs}, network: ${runtime.network}`;
+  }
+
+  /** 广播沙箱通告，并写成会话记录：system-prompt 在首次请求时从当前分支读取。 */
+  private publishSandboxNotice(
+    pi: ExtensionAPI,
+    ctx: Pick<ExtensionContext, "cwd" | "hasUI">,
+  ): void {
+    const notice = createSandboxNotice(this.sandboxNoticeLines(ctx));
+    pi.appendEntry<SandboxNotice>(SANDBOX_NOTICE_ENTRY, notice);
+    pi.events.emit(SANDBOX_NOTICE_CHANNEL, notice);
   }
 
   /** 沙箱模式与审批状态的说明行；由 system-prompt 入口写进 `<environment>`。 */

@@ -26,8 +26,8 @@
  *
  * Frontmatter is validated with a typebox schema; files that fail validation
  * (missing name/description, wrong field types) are skipped. If `tools` is
- * omitted, the subagent runs with the read-only default toolset from the
- * spawn-agent config (read/grep/find/ls) unless overridden there.
+ * omitted, the subagent runs with the spawn-agent extension's built-in
+ * read-only default toolset (read/grep/find/ls).
  *
  * `sandbox` is a complete bwrap config (same shape as sandbox.json) that becomes
  * the bash tool's fixed sandbox: it is parsed here and passed to the subagent's
@@ -85,7 +85,7 @@ function parseAgentFrontmatter(frontmatter: unknown) {
 export interface AgentConfig {
   name: string;
   description: string;
-  /** Toolset from the frontmatter; undefined means "use the config default". */
+  /** Toolset from the frontmatter; undefined uses the built-in read-only default. */
   tools?: string[];
   provider?: string;
   model?: string;
