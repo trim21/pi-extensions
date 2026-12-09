@@ -1,24 +1,18 @@
 /**
- * system-prompt —— 完全替换 pi 默认 system prompt 的扩展。
+ * system-prompt —— 用 pi 的结构化 prompt sections 组合 system prompt。
  *
- * pi 的 SYSTEM.md 机制走 buildSystemPrompt 的 customPrompt 分支，该分支不生成
- * "Available tools" 列表（每个工具的 promptSnippet 说明），也不追加 skills，
- * 替换后模型对可用工具和技能的感知会明显变弱。本扩展用 before_agent_start
- * 钩子完全接管 system prompt：
- * - 静态主体来自同目录 prompt.md（手写行为准则，衍生自 Claude Code 的
- *   system prompt，剥离了 tool 相关说明）；
- * - 动态部分（工具列表、工具 guideline、AGENTS.md 上下文、skills、
- *   --append-system-prompt 内容）用 event.systemPromptOptions 程序化
- *   拼装，渲染格式与 pi 默认 buildSystemPrompt 保持一致；工具 guideline 取自
- *   该事件的 toolGuidelines（按工具分组），全局 guideline 才在 promptGuidelines；
- * - 项目内路径（skills 的 location、上下文文件的 path）按 cwd 相对化，cwd 外
- *   保持绝对，保证同一项目在不同 worktree 下渲染结果一致；
- * - prompt.md 中的 {{tools}} {{guidelines}} {{project_context}} {{skills}}
- *   {{append}} 占位符决定每个动态块的位置；占位符被删掉时
- *   对应块追加到末尾；
- * - system prompt 保持逐字节静态：工作目录、OS、shell 与日期不写进 prompt，改由
- *   context_with_system 阶段注入的一条 <environment> user 消息提供，日期是请求
- *   发生时的本地日期。
+ * 不能从 `before_agent_start` 返回 `systemPrompt`：pi 会把它当 forceSystemPrompt
+ * 整体替换请求头，其它扩展写进 `systemPromptOptions.sections` 的内容只会被记进
+ * transcript，永远不会发给模型（magic-context 的 `magic_context` 就是这样丢的）。
+ * 因此本扩展只写 `customPrompt`（静态主体 + 工具列表 + guidelines）和
+ * `sections.project_context` / `sections.skills`（本扩展的相对路径渲染），
+ * `addendum` 与其它扩展的 section 交给宿主拼装；没有 sections API 的旧宿主
+ * 才回退成返回整段 `systemPrompt`。
+ *
+ * system prompt 保持逐字节静态：工作目录、OS、shell 与日期不写进 prompt，改由
+ * `context_with_system` 阶段注入的一条 `<environment>` user 消息提供，日期是
+ * 请求发生时的本地日期。pi 无条件添加的 `<cwd>` section 也在这里从请求消息中
+ * 删掉；session 历史保持宿主写入的原样。
  */
 
 import { readFileSync } from "node:fs";
@@ -26,7 +20,12 @@ import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { type ExtensionAPI, getShellConfig } from "@earendil-works/pi-coding-agent";
+import {
+  type ContextWithSystemEvent,
+  type ExtensionAPI,
+  getShellConfig,
+  type NormalizedBuildSystemPromptOptions,
+} from "@earendil-works/pi-coding-agent";
 
 // ── types ────────────────────────────────────────────────────────────────────
 
@@ -38,7 +37,7 @@ export interface SkillLike {
   disableModelInvocation?: boolean;
 }
 
-/** 拼装 system prompt 所需的动态数据（取自 before_agent_start 的 systemPromptOptions） */
+/** 拼装 prompt 所需的动态数据（取自 before_agent_start 的 systemPromptOptions） */
 export interface PromptInputs {
   selectedTools?: string[];
   toolSnippets?: Record<string, string>;
@@ -51,6 +50,24 @@ export interface PromptInputs {
   contextFiles?: { path: string; content: string }[];
   skills?: SkillLike[];
 }
+
+/**
+ * `sections` 在 pi 1.8 的类型里是必填，但没有 sections API 的旧宿主不提供它，
+ * 因此按可选处理，缺失时回退成整体替换的 prompt。
+ */
+type MutablePromptOptions = Omit<NormalizedBuildSystemPromptOptions, "sections"> & {
+  sections?: Record<string, string>;
+};
+
+/** 本扩展交给宿主拼装的 prompt 组成 */
+export interface PromptSections {
+  /** 静态主体加上工具列表与 guidelines，作为 prompt 的 preamble */
+  customPrompt: string;
+  /** 由本扩展渲染的具名 section（不含外层标签） */
+  sections: Record<string, string>;
+}
+
+export type RequestMessages = ContextWithSystemEvent["messages"];
 
 // ── 格式化（纯函数，可测试）─────────────────────────────────────────────────
 
@@ -124,8 +141,10 @@ export function formatPromptPath(filePath: string, cwd: string): string {
   return (outside ? absolute : `./${rel}`).replaceAll("\\", "/");
 }
 
-/** 渲染 AGENTS.md 等上下文文件；为空时省略 */
-export function formatContextFiles(
+/**
+ * 渲染 `project_context` section 的内容（外层标签由宿主添加）；为空时返回空串。
+ */
+export function formatContextSection(
   contextFiles: { path: string; content: string }[] | undefined,
   cwd: string,
 ): string {
@@ -140,14 +159,14 @@ export function formatContextFiles(
         `<project_instructions path="${path}">\n${content}\n</project_instructions>`,
     )
     .join("\n\n");
-  return `\n\n<project_context>\n\nProject-specific instructions and guidelines:\n\n${inner}\n\n</project_context>\n`;
+  return `Project-specific instructions and guidelines:\n\n${inner}`;
 }
 
 /**
- * 渲染 skills 的 <available_skills> 块，格式与 pi 的 formatSkillsForPrompt
- * 一致；disableModelInvocation 的 skill 不展示；为空时省略。
+ * 渲染 `skills` section 的内容（外层标签由宿主添加）；disableModelInvocation
+ * 的 skill 不展示，为空时返回空串。
  */
-export function formatSkills(skills: SkillLike[] | undefined, cwd: string): string {
+export function formatSkillsSection(skills: SkillLike[] | undefined, cwd: string): string {
   const visible = (skills ?? [])
     .filter((skill) => !skill.disableModelInvocation)
     .map((skill) => ({ ...skill, location: formatPromptPath(skill.filePath, cwd) }))
@@ -156,7 +175,7 @@ export function formatSkills(skills: SkillLike[] | undefined, cwd: string): stri
     return "";
   }
   const lines = [
-    "\n\nThe following skills provide specialized instructions for specific tasks.",
+    "The following skills provide specialized instructions for specific tasks.",
     "Use the read tool to load a skill's file when the task matches its description.",
     "When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
     "",
@@ -177,26 +196,20 @@ export function formatSkills(skills: SkillLike[] | undefined, cwd: string): stri
 
 // ── 拼装 ─────────────────────────────────────────────────────────────────────
 
-export interface DynamicBlocks {
+export interface PromptBlocks {
   tools?: string;
   guidelines?: string;
-  projectContext?: string;
-  skills?: string;
-  append?: string;
 }
 
 /**
- * 用动态块替换 prompt.md 中的 {{token}} 占位符。占位符缺失的块在非空时
- * 追加到末尾，这样删掉 prompt.md 里某个占位符只是把该块移到尾部。
+ * 用工具块替换 `prompt.md` 中的 `{{tools}}` / `{{guidelines}}` 占位符。占位符
+ * 缺失的块在非空时追加到末尾，这样删掉某个占位符只是把该块移到尾部。
  */
-export function buildPrompt(staticText: string, blocks: DynamicBlocks): string {
+export function buildPrompt(staticText: string, blocks: PromptBlocks): string {
   let prompt = staticText;
   const entries: [string, string][] = [
     ["tools", blocks.tools ?? ""],
     ["guidelines", blocks.guidelines ?? ""],
-    ["project_context", blocks.projectContext ?? ""],
-    ["skills", blocks.skills ?? ""],
-    ["append", blocks.append ?? ""],
   ];
   for (const [key, value] of entries) {
     const token = `{{${key}}}`;
@@ -209,8 +222,8 @@ export function buildPrompt(staticText: string, blocks: DynamicBlocks): string {
   return prompt;
 }
 
-/** 生成完整 system prompt：静态主体 + 程序化拼装的动态块 */
-export function buildSystemPromptText(promptMd: string, options: PromptInputs): string {
+/** 生成 prompt 的 preamble：静态主体 + 工具列表 + guidelines */
+export function buildCustomPrompt(promptMd: string, options: PromptInputs): string {
   return buildPrompt(promptMd, {
     tools: formatTools(options.selectedTools, options.toolSnippets),
     guidelines: formatGuidelines(
@@ -218,9 +231,6 @@ export function buildSystemPromptText(promptMd: string, options: PromptInputs): 
       options.toolGuidelines,
       options.promptGuidelines,
     ),
-    projectContext: formatContextFiles(options.contextFiles, options.cwd),
-    skills: formatSkills(options.skills, options.cwd),
-    append: options.appendSystemPrompt,
   });
 }
 
@@ -260,6 +270,61 @@ export function insertEnvironmentMessage(messages: AgentMessage[], text: string)
   return [...messages.slice(0, index), environment, ...messages.slice(index)];
 }
 
+/** 本扩展交给宿主的 prompt 组成：preamble 与两个由我们渲染的 section */
+export function buildPromptSections(promptMd: string, options: PromptInputs): PromptSections {
+  const sections: Record<string, string> = {};
+  const projectContext = formatContextSection(options.contextFiles, options.cwd);
+  if (projectContext) {
+    sections.project_context = projectContext;
+  }
+  const skills = formatSkillsSection(options.skills, options.cwd);
+  if (skills) {
+    sections.skills = skills;
+  }
+  return { customPrompt: buildCustomPrompt(promptMd, options), sections };
+}
+
+/**
+ * 没有 sections API 的旧宿主只能用整段 prompt，这里按宿主的顺序拼成完整文本。
+ */
+export function buildWholePrompt(promptMd: string, options: PromptInputs): string {
+  const { customPrompt, sections } = buildPromptSections(promptMd, options);
+  const parts = [customPrompt];
+  if (options.appendSystemPrompt) {
+    parts.push(`<addendum>\n${options.appendSystemPrompt}\n</addendum>`);
+  }
+  for (const [name, text] of Object.entries(sections)) {
+    parts.push(`<${name}>\n${text}\n</${name}>`);
+  }
+  return parts.join("\n\n");
+}
+
+/**
+ * 从请求消息里删掉 `cwd` section：只改本次发送的消息，不动 transcript。
+ * 写 `null` 会让 provider 渲染出「Removed system prompt section」，所以删键。
+ */
+export function stripCwdSection(messages: RequestMessages): RequestMessages {
+  const next = messages.map((message) => {
+    if (message.role !== "system") {
+      return message;
+    }
+    const sections = message.sections;
+    if (!sections || !("cwd" in sections)) {
+      return message;
+    }
+    const rest = { ...sections };
+    delete rest.cwd;
+    const copy = { ...message };
+    if (Object.keys(rest).length > 0) {
+      copy.sections = rest;
+    } else {
+      delete copy.sections;
+    }
+    return copy;
+  });
+  return next.some((message, index) => message !== messages[index]) ? next : messages;
+}
+
 // ── extension ────────────────────────────────────────────────────────────────
 
 /** prompt.md 相对本模块的路径（import.meta.url 保证打包/链接后仍可解析） */
@@ -272,16 +337,19 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
   // getShellConfig 在没有 bash 的机器上会 spawn which，只在首次请求解析一次
   let shellName: string | undefined;
 
-  // 每轮替换 system prompt。返回的 systemPrompt 是最终值，完全覆盖 pi
-  // 默认 prompt（含 SYSTEM.md / --system-prompt 内容）。
   pi.on("before_agent_start", (event) => {
-    return {
-      systemPrompt: buildSystemPromptText(staticPrompt, event.systemPromptOptions),
-    };
+    const options: MutablePromptOptions = event.systemPromptOptions;
+    if (!options.sections) {
+      return { systemPrompt: buildWholePrompt(staticPrompt, options) };
+    }
+    const { customPrompt, sections } = buildPromptSections(staticPrompt, options);
+    options.customPrompt = customPrompt;
+    Object.assign(options.sections, sections);
+    return;
   });
 
   // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，所以每个请求
-  // 都会重新取日期。
+  // 都会重新取日期；先去掉宿主无条件添加的 cwd section，再插入环境消息。
   pi.on("context_with_system", (event, ctx) => {
     const text = formatEnvironment({
       cwd: ctx.cwd,
@@ -289,6 +357,6 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
       shell: (shellName ??= basename(getShellConfig().shell)),
       date: formatLocalDate(new Date()),
     });
-    return { messages: insertEnvironmentMessage(event.messages, text) };
+    return { messages: insertEnvironmentMessage(stripCwdSection(event.messages), text) };
   });
 }

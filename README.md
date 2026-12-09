@@ -18,7 +18,7 @@
 | [aft](#aft)                               | AFT 只读代码感知：`aft_outline`/`aft_zoom`/`aft_callgraph`/`aft_search`                       |
 | [gh-readonly](#gh-readonly)               | GitHub 只读工具集（issue / PR / CI / release），数据走 octokit REST                           |
 | [spawn-agent](#spawn-agent)               | 把任务委派给独立上下文窗口的子代理                                                            |
-| [system-prompt](#system-prompt)           | 完全替换 pi 默认 system prompt                                                                |
+| [system-prompt](#system-prompt)           | 用结构化 sections 组合 system prompt，保留其它扩展的 section                                  |
 | [vision-agent](#vision-agent)             | 视觉代理：主模型不支持视觉时提供 `describe_image`，调用视觉模型识别图片                       |
 | [session-name](#session-name)             | 首个 user prompt 自动生成会话名，失败仅告警不命名                                             |
 | [request-headers](#request-headers)       | 给每个 provider 请求附加 `Thread-Id: <会话 id>` 请求头                                        |
@@ -552,12 +552,14 @@ pi -e ./src/spawn-agent.ts
 
 ## system-prompt
 
-完全替换 pi 默认 system prompt 的扩展（`before_agent_start` 钩子接管，SYSTEM.md / `--system-prompt` 内容会被完全覆盖）。
+用 pi 的结构化 prompt sections 接管 system prompt 的扩展（`before_agent_start` 钩子，SYSTEM.md / `--system-prompt` 内容会被覆盖）。
 
-- **静态主体**来自同目录 `prompt.md`（手写行为准则，衍生自 Claude Code 的 system prompt，剥离了 tool 相关说明）
-- **动态部分**（工具列表、工具 guideline、AGENTS.md 上下文、skills、`--append-system-prompt` 内容）用 `event.systemPromptOptions` 程序化拼装，渲染格式与 pi 默认 `buildSystemPrompt` 保持一致
-- `prompt.md` 中的 `{{tools}}` `{{guidelines}}` `{{project_context}}` `{{skills}}` `{{append}}` 占位符决定每个动态块的位置；占位符被删掉时对应块追加到末尾
+- **静态主体**来自同目录 `prompt.md`（手写行为准则，衍生自 Claude Code 的 system prompt，剥离了 tool 相关说明），配上工具列表与 guidelines 作为 `customPrompt`
+- **AGENTS.md 上下文与 skills** 由本扩展渲染成同名的 `project_context` / `skills` section：cwd 内路径按 `./` 相对化，使同一项目在不同 worktree 下渲染结果一致
+- **不整体替换 prompt**：`addendum`（`--append-system-prompt`）由宿主渲染成 `<addendum>`，其它扩展写入的 section（如 magic-context 的 `magic_context`）原样保留；只有不支持 sections 的旧宿主才回退成返回 `systemPrompt`
+- pi 无条件添加的 `<cwd>` section 在请求期被删掉，session 历史不改写
 - **环境信息**（工作目录、OS、shell、本地日期）不写进 system prompt，而是每次请求以一条独立的 `<environment>` user 消息紧跟 system prompt 之后注入：prompt 因此保持逐字节静态，日期始终是请求发生时的本地日期
+- `prompt.md` 中的 `{{tools}}` `{{guidelines}}` 占位符决定这两个块的位置；占位符被删掉时对应块追加到末尾
 
 ### 使用
 
