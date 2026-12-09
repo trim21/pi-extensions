@@ -7,14 +7,14 @@
  * 钩子完全接管 system prompt：
  * - 静态主体来自同目录 prompt.md（手写行为准则，衍生自 Claude Code 的
  *   system prompt，剥离了 tool 相关说明）；
- * - 动态部分（工具列表、工具 guideline、AGENTS.md 上下文、skills、日期、
+ * - 动态部分（工具列表、工具 guideline、AGENTS.md 上下文、skills、
  *   --append-system-prompt 内容）用 event.systemPromptOptions 程序化
  *   拼装，渲染格式与 pi 默认 buildSystemPrompt 保持一致；工具 guideline 取自
  *   该事件的 toolGuidelines（按工具分组），全局 guideline 才在 promptGuidelines；
  * - 项目内路径（skills 的 location、上下文文件的 path）按 cwd 相对化，cwd 外
  *   保持绝对，保证同一项目在不同 worktree 下渲染结果一致；
  * - prompt.md 中的 {{tools}} {{guidelines}} {{project_context}} {{skills}}
- *   {{append}} {{date}} 占位符决定每个动态块的位置；占位符被删掉时
+ *   {{append}} 占位符决定每个动态块的位置；占位符被删掉时
  *   对应块追加到末尾。
  */
 
@@ -179,7 +179,6 @@ export interface DynamicBlocks {
   projectContext?: string;
   skills?: string;
   append?: string;
-  date?: string;
 }
 
 /**
@@ -194,7 +193,6 @@ export function buildPrompt(staticText: string, blocks: DynamicBlocks): string {
     ["project_context", blocks.projectContext ?? ""],
     ["skills", blocks.skills ?? ""],
     ["append", blocks.append ?? ""],
-    ["date", blocks.date ?? ""],
   ];
   for (const [key, value] of entries) {
     const token = `{{${key}}}`;
@@ -207,14 +205,8 @@ export function buildPrompt(staticText: string, blocks: DynamicBlocks): string {
   return prompt;
 }
 
-/** 生成完整 system prompt：静态主体 + 程序化拼装的动态块（含当前日期） */
+/** 生成完整 system prompt：静态主体 + 程序化拼装的动态块 */
 export function buildSystemPromptText(promptMd: string, options: PromptInputs): string {
-  const now = new Date();
-  const date = [
-    String(now.getFullYear()),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0"),
-  ].join("-");
   return buildPrompt(promptMd, {
     tools: formatTools(options.selectedTools, options.toolSnippets),
     guidelines: formatGuidelines(
@@ -225,7 +217,6 @@ export function buildSystemPromptText(promptMd: string, options: PromptInputs): 
     projectContext: formatContextFiles(options.contextFiles, options.cwd),
     skills: formatSkills(options.skills, options.cwd),
     append: options.appendSystemPrompt,
-    date,
   });
 }
 
