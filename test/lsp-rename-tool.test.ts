@@ -2,7 +2,7 @@
  * lsp-rename 工具壳的编排测试（src/lib/lsp/rename-tool.ts）：用 fake LspService
  * 驱动行内同名符号的逐个探测，验证消歧分组只列出真正探测成功的候选。
  */
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,7 +13,7 @@ import type { WorkspaceEdit } from "vscode-languageserver-types";
 import { RenameNotPossibleError } from "../src/lib/lsp/client.js";
 import { EMPTY_DIAGNOSTIC_REPORT } from "../src/lib/lsp/diagnostic.js";
 import type { LspService } from "../src/lib/lsp/lsp.js";
-import { registerLspRenameTool } from "../src/lib/lsp/rename-tool.js";
+import { registerLspRenameTool, writeRenamedFile } from "../src/lib/lsp/rename-tool.js";
 import { createRequestPolicy } from "../src/lib/request-policy.js";
 import { createToolBus } from "../src/lib/tool-bus.js";
 
@@ -70,6 +70,40 @@ function singleEdit(uri: string, character: number, newText: string): WorkspaceE
     },
   };
 }
+
+describe("writeRenamedFile", () => {
+  it("rejects writing when the file changed after the edit was prepared", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lsp-rename-write-"));
+    dirs.push(dir);
+    const file = join(dir, "a.ts");
+    await writeFile(file, "current\n", "utf8");
+
+    await expect(
+      writeRenamedFile({
+        path: file,
+        oldText: "prepared\n",
+        newText: "renamed\n",
+        changeCount: 1,
+      }),
+    ).rejects.toThrow(/modified since the rename was prepared/);
+    expect(await readFile(file, "utf8")).toBe("current\n");
+  });
+
+  it("writes when the file still matches the prepared content", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lsp-rename-write-"));
+    dirs.push(dir);
+    const file = join(dir, "a.ts");
+    await writeFile(file, "prepared\n", "utf8");
+
+    await writeRenamedFile({
+      path: file,
+      oldText: "prepared\n",
+      newText: "renamed\n",
+      changeCount: 1,
+    });
+    expect(await readFile(file, "utf8")).toBe("renamed\n");
+  });
+});
 
 describe("lsp-rename 工具壳", () => {
   it("消歧提示只列出探测成功的候选，不因前置候选失败而错位", async () => {
