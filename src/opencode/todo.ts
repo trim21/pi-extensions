@@ -22,7 +22,11 @@
  * 单条增删改动作 —— 模型每次都要传完整的 todo 列表，语义与 opencode 对齐。
  */
 
-import { type ExtensionAPI, truncateToVisualLines } from "@earendil-works/pi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  truncateToVisualLines,
+} from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 
 import { type ToolPendant } from "../lib/pendant.js";
@@ -155,7 +159,26 @@ export function buildTodoWidgetLines(todos: readonly TodoInfo[]): string[] | und
 // ── extension ────────────────────────────────────────────────────────────────
 
 export default function todowrite(pi: ExtensionAPI): void {
-  registerToolsOnSessionStart(pi, registerTodoTool);
+  registerToolsOnSessionStart(pi, (bus, ctx) => {
+    registerTodoTool(bus);
+    restoreTodoWidget(ctx);
+  });
+}
+
+/** 从当前分支重放最后一次 todowrite 的列表；后续结果覆盖前面的。 */
+export function restoreTodoWidget(ctx: ExtensionContext): void {
+  for (const entry of ctx.sessionManager.getBranch()) {
+    if (entry.type !== "message" || entry.message.role !== "toolResult") {
+      continue;
+    }
+    if (entry.message.toolName !== TOOL_NAME) {
+      continue;
+    }
+    const parsed = todowriteSchema.safeParse(entry.message.details);
+    if (parsed.success) {
+      ctx.ui.setWidget(TOOL_NAME, buildTodoWidgetLines(parsed.data.todos));
+    }
+  }
 }
 
 export function registerTodoTool(bus: ToolBus): void {

@@ -263,7 +263,7 @@ LSP 服务器 SHALL 全部由 JSON 配置声明，项目配置优先于全局，
 
 ### Requirement: 文档驻留 LRU
 
-系统 SHALL 以有界 LRU 维护"保持打开"的文档集合：read / edit / write 产出的文档进入驻留集合（进入时 `didOpen`，已驻留时 `didChange`），淘汰时 `didClose`。
+系统 SHALL 以有界 LRU 维护"保持打开"的文档集合：read / edit / write 产出的文档进入驻留集合（未驻留时 `didOpen`；已驻留且内容变化时 `didChange`，内容与服务器已知文本一致时只刷新 LRU 位置、不发 `didChange`），淘汰时 `didClose`。
 
 #### Scenario: 诊断请求要求文档处于驻留状态
 

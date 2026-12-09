@@ -13,6 +13,7 @@ import {
   countOpen,
   normalizeTodos,
   registerTodoTool,
+  restoreTodoWidget,
   serializeTodos,
   type TodoInfo,
   TOOL_NAME,
@@ -67,6 +68,41 @@ describe("normalizeTodos", () => {
       { content: "Add dark mode", status: "in_progress", priority: "high" },
       { content: "Run tests", status: "pending", priority: "low" },
     ]);
+  });
+});
+
+describe("restoreTodoWidget", () => {
+  it("replays the last todowrite result from the branch", () => {
+    const setWidget = vi.fn();
+    const ctx = {
+      sessionManager: {
+        getBranch: () => [
+          { type: "message", message: { role: "user", content: "hi" } },
+          {
+            type: "message",
+            message: {
+              role: "toolResult",
+              toolName: TOOL_NAME,
+              details: { todos: [todo({ content: "first" })] },
+            },
+          },
+          {
+            type: "message",
+            message: {
+              role: "toolResult",
+              toolName: TOOL_NAME,
+              details: { todos: [todo({ content: "second" })] },
+            },
+          },
+        ],
+      },
+      ui: { setWidget },
+    };
+
+    restoreTodoWidget(ctx as never);
+
+    expect(setWidget).toHaveBeenCalledTimes(2);
+    expect(setWidget).toHaveBeenLastCalledWith(TOOL_NAME, ["- [ ] second `medium`"]);
   });
 });
 
