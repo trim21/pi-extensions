@@ -206,14 +206,14 @@ describe("formatSkills", () => {
 
 describe("buildPrompt", () => {
   it("replaces placeholders with their blocks", () => {
-    expect(buildPrompt("A {{tools}} B {{date}}", { tools: "- read: x", date: "2026-01-01" })).toBe(
-      "A - read: x B 2026-01-01",
+    expect(buildPrompt("A {{tools}} B {{append}}", { tools: "- read: x", append: "extra" })).toBe(
+      "A - read: x B extra",
     );
   });
 
   it("appends non-empty blocks whose placeholder is missing", () => {
-    expect(buildPrompt("static text", { tools: "- read: x", date: "2026-04-16" })).toBe(
-      "static text\n- read: x\n2026-04-16",
+    expect(buildPrompt("static text", { tools: "- read: x", append: "extra" })).toBe(
+      "static text\n- read: x\nextra",
     );
   });
 
