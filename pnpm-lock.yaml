@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@cortexkit/aft-bridge':
-        specifier: 0.68.1
-        version: 0.68.1
+        specifier: 0.71.0
+        version: 0.71.0
       '@mozilla/readability':
         specifier: ^0.6.0
         version: 0.6.0
@@ -140,8 +140,8 @@ importers:
         version: 5.1.2(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(vite@8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     optionalDependencies:
       '@cortexkit/aft-linux-x64':
-        specifier: 0.68.1
-        version: 0.68.1
+        specifier: 0.71.0
+        version: 0.71.0
 
 packages:
 
@@ -269,11 +269,11 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@cortexkit/aft-bridge@0.68.1':
-    resolution: {integrity: sha512-4ztX/hgwkPrhaSXwrgJuCnSYAG7mK6edxZqcTHZF9mtbvTKLorQ6WUpNwX/1AQIOnlVUyRRpb469DJqj2r1I7Q==}
+  '@cortexkit/aft-bridge@0.71.0':
+    resolution: {integrity: sha512-lAldjRs7Z8zogrlzaptWMFt+u7mw4DfG8w5lzLVnnFK+/rRPASDHoilQ+eOurvTTwMwsxnGRBZpS5PH5AA8E6g==}
 
-  '@cortexkit/aft-linux-x64@0.68.1':
-    resolution: {integrity: sha512-Uy2iRLRoNZ1tGwufTz9UTgQ24UtrfOt6UK0nQ0e+euAOhKeQnTRkZK9UygR+jeBmBJCrP2W8LzRxEpaJbU+YdQ==}
+  '@cortexkit/aft-linux-x64@0.71.0':
+    resolution: {integrity: sha512-M9qRhvs//gEO3clt0Tks3VZdbg3kGFJ+nE9T70R4jOQSNCncdZm4qPUecBq+g7mJoWSmVfDqPgin7LD1mQGQUg==}
     cpu: [x64]
     os: [linux]
     hasBin: true
@@ -2727,11 +2727,11 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@cortexkit/aft-bridge@0.68.1':
+  '@cortexkit/aft-bridge@0.71.0':
     dependencies:
       '@cortexkit/subc-client': 0.24.5
 
-  '@cortexkit/aft-linux-x64@0.68.1':
+  '@cortexkit/aft-linux-x64@0.71.0':
     optional: true
 
   '@cortexkit/subc-client@0.24.5': {}
