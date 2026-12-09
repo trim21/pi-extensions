@@ -31,7 +31,7 @@ importers:
         version: 4.18.1
       minimatch:
         specifier: ^11.0.0
-        version: 11.0.11
+        version: 11.0.12
       octokit:
         specifier: ^5.0.5
         version: 5.0.7
@@ -43,7 +43,7 @@ importers:
         version: 7.2.5
       undici:
         specifier: ^8.0.0
-        version: 8.14.0
+        version: 8.14.1
       vscode-languageserver-protocol:
         specifier: ^3.18.4
         version: 3.18.7
@@ -59,10 +59,10 @@ importers:
     devDependencies:
       '@earendil-works/pi-agent-core':
         specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.0)(ws@8.23.0)(zod@4.6.7)
+        version: 1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-ai':
         specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.0)(ws@8.23.0)(zod@4.6.7)
+        version: 1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-coding-agent':
         specifier: 1.8.0
         version: 1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.6.7)
@@ -94,8 +94,8 @@ importers:
         specifier: ^10.8.1
         version: 10.16.0(jiti@2.7.0)
       eslint-config-prettier:
-        specifier: 10.1.9
-        version: 10.1.9(eslint@10.16.0(jiti@2.7.0))
+        specifier: 10.2.0
+        version: 10.2.0(eslint@10.16.0(jiti@2.7.0))
       eslint-plugin-erasable-syntax-only:
         specifier: 0.7.3
         version: 0.7.3(@typescript-eslint/parser@8.74.0(@typescript/typescript6@6.0.2)(eslint@10.16.0(jiti@2.7.0))(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@10.16.0(jiti@2.7.0))(typescript@7.0.2)
@@ -1561,8 +1561,8 @@ packages:
     resolution: {integrity: sha512-TtpcNJ3XAzx3Gq8sWRzJaVajRs0uVxA2YAkdb1jm2YkPz4G6egUFAyA3n5vtEIZefPk5Wa4UXbKuS5fKkJWdgA==}
     engines: {node: '>=10'}
 
-  eslint-config-prettier@10.1.9:
-    resolution: {integrity: sha512-JnOR0K4u67CWOiSS3vaduGlLUWS32lGiyglMIV6AyvK9DBRpS+QhR2ESKaUe2eWGRsdVmrxy77yaOk2hzDa4Bg==}
+  eslint-config-prettier@10.2.0:
+    resolution: {integrity: sha512-cHIX3FC55lfB6ZTW6Gim/z4/y5kXu+GMGvlU8TJ6QzZFMs3M4SPiUvTx1jp8F7lE/hPv0pXAB3J7AcBo/DINvA==}
     hasBin: true
     peerDependencies:
       eslint: '>=7.0.0'
@@ -2013,8 +2013,8 @@ packages:
   mdn-data@2.37.2:
     resolution: {integrity: sha512-rz9YOBGItdSbe7HcSArUbhiAv4SB/4DKRYg96CSFS2CcIYMbUvBtZlzA1NCbk2AdgbmYwMqwNblLpR441lLeiQ==}
 
-  minimatch@11.0.11:
-    resolution: {integrity: sha512-GGZfWn3zoRfFgA8C/jQuw2NYC9NRF8T9NpQARab2t1QDZg5zTnfOMtq/1RzIVv0/L5AAdtEZOguGVfQYCws6bQ==}
+  minimatch@11.0.12:
+    resolution: {integrity: sha512-dGyog28vhmnAFXZovYZ1g2HRZoWBXiVSkNSttBGkPU/1u33JN7ZX/iY+xsXbrDcTkkFfeG9kLrJ89IuHZvoxRg==}
     engines: {node: 20 || >=22}
 
   minimatch@11.0.9:
@@ -2327,8 +2327,8 @@ packages:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
 
-  undici@8.14.0:
-    resolution: {integrity: sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==}
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
   universal-github-app-jwt@2.2.2:
@@ -2753,9 +2753,9 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-agent-core@1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.0)(ws@8.23.0)(zod@4.6.7)':
+  '@earendil-works/pi-agent-core@1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.0)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/pi-ai': 1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.0)(ws@8.23.0)(zod@4.6.7)
+      '@earendil-works/pi-ai': 1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.0)(zod@4.6.7)
       '@earendil-works/pi-schema': 1.8.0
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
@@ -2796,7 +2796,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.0)(ws@8.23.0)(zod@4.6.7)':
+  '@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.0)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0(zod@4.6.7)
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
@@ -2807,7 +2807,7 @@ snapshots:
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0
       https-proxy-agent: 9.1.0
-      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.0)(ws@8.23.0)(zod@4.6.7)
+      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.0)(zod@4.6.7)
       partial-json: 0.1.7
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
@@ -2983,7 +2983,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3
-      minimatch: 11.0.11
+      minimatch: 11.0.12
     transitivePeerDependencies:
       - supports-color
 
@@ -3503,7 +3503,7 @@ snapshots:
       '@typescript-eslint/types': 8.74.0
       '@typescript-eslint/visitor-keys': 8.74.0
       debug: 4.4.3
-      minimatch: 11.0.11
+      minimatch: 11.0.12
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(@typescript/typescript6@6.0.2)
@@ -3900,7 +3900,7 @@ snapshots:
 
   escape-string-regexp@4.0.0: {}
 
-  eslint-config-prettier@10.1.9(eslint@10.16.0(jiti@2.7.0)):
+  eslint-config-prettier@10.2.0(eslint@10.16.0(jiti@2.7.0)):
     dependencies:
       eslint: 10.16.0(jiti@2.7.0)
 
@@ -3932,7 +3932,7 @@ snapshots:
       eslint: 10.16.0(jiti@2.7.0)
       eslint-import-context: 0.1.9(unrs-resolver@1.13.0)
       is-glob: 4.0.3
-      minimatch: 11.0.11
+      minimatch: 11.0.12
       semver: 7.8.6
       stable-hash-x: 0.2.0
       unrs-resolver: 1.13.0
@@ -4023,7 +4023,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.11
+      minimatch: 11.0.12
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -4357,7 +4357,7 @@ snapshots:
 
   mdn-data@2.37.2: {}
 
-  minimatch@11.0.11:
+  minimatch@11.0.12:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.0.13
@@ -4416,12 +4416,12 @@ snapshots:
       ws: 8.23.0
       zod: 4.6.7
 
-  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.0)(ws@8.23.0)(zod@4.6.7):
+  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.0)(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.82
       '@smithy/signature-v4': 5.7.5
       google-auth-library: 10.9.1
-      undici: 8.14.0
+      undici: 8.14.1
       ws: 8.23.0
       zod: 4.6.7
 
@@ -4648,7 +4648,7 @@ snapshots:
 
   undici@8.12.4: {}
 
-  undici@8.14.0: {}
+  undici@8.14.1: {}
 
   universal-github-app-jwt@2.2.2: {}
 
