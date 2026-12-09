@@ -66,7 +66,7 @@ system prompt MUST 以会话 cwd 为基准渲染项目内资源路径，使同�
 
 ### Requirement: 环境信息以独立 user 消息注入
 
-system prompt MUST 保持静态，不因日期变化而改变。工作目录、OS、shell 与日期 MUST 作为一条独立的 `role: "user"` 合成消息，紧跟 leading system message 之后发给模型。内容 MUST 在会话开始时定稿（日期取会话开始时的本地日期），会话内 MUST NOT 随请求变化；每次 provider 请求注入一条，MUST NOT 写入 session 历史，MUST NOT 替换或丢弃 leading system message。
+system prompt MUST 保持静态，不因日期变化而改变。工作目录、OS、shell 与日期 MUST 作为一条独立的 `role: "user"` 合成消息，紧跟 leading system message 之后发给模型。内容 MUST 在会话开始时定稿（日期取会话开始时的本地日期），会话内 MUST NOT 随请求变化；每次 provider 请求注入一条，MUST NOT 写入聊天历史，MUST NOT 替换或丢弃 leading system message。定稿内容 MUST 作为不进入模型上下文的会话记录持久化；resume / fork 时 MUST 复用该记录，不重新取日期、cwd 或沙箱状态。只有记录不存在（新会话，或记录已被压缩裁掉）时才重新生成并写入。
 
 #### Scenario: 环境消息紧跟 system prompt
 
@@ -82,6 +82,11 @@ system prompt MUST 保持静态，不因日期变化而改变。工作目录、O
 
 - **WHEN** 同一会话在跨过本地午夜之后继续发起请求
 - **THEN** 环境消息的 `Date` 仍是会话开始时的日期，不随请求变化
+
+#### Scenario: resume 后复用快照
+
+- **WHEN** 恢复一个已有会话，且其分支上已有环境快照记录
+- **THEN** 环境消息与该会话首次生成的内容逐字节相同，不重新取当前的日期、cwd 或沙箱状态
 
 #### Scenario: leading system message 不被破坏
 

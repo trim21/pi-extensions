@@ -9,10 +9,11 @@
  * `addendum` 与其它扩展的 section 交给宿主拼装；没有 sections API 的旧宿主
  * 才回退成返回整段 `systemPrompt`。
  *
- * system prompt 保持逐字节静态：工作目录、OS、shell 与日期不写进 prompt，改由
- * `context_with_system` 阶段注入的一条 `<environment>` user 消息提供，日期是
- * 请求发生时的本地日期。pi 无条件添加的 `<cwd>` section 也在这里从请求消息中
- * 删掉；session 历史保持宿主写入的原样。
+ * system prompt 保持逐字节静态：工作目录、OS、shell、日期与沙箱状态不写进
+ * prompt，改由 `context_with_system` 阶段注入的一条 `<environment>` user 消息
+ * 提供。内容在会话开始时定稿并作为 custom entry 持久化，resume / fork 时复用
+ * 同一条记录，保证整段对话里环境消息逐字节不变。pi 无条件添加的 `<cwd>`
+ * section 也在这里从请求消息中删掉；session 历史保持宿主写入的原样。
  */
 
 import { readFileSync } from "node:fs";
@@ -25,7 +26,10 @@ import {
   type ExtensionAPI,
   getShellConfig,
   type NormalizedBuildSystemPromptOptions,
+  type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import { type Static, Type } from "typebox";
+import { Value } from "typebox/value";
 
 import { parseSandboxNotice, SANDBOX_NOTICE_CHANNEL } from "../lib/sandbox-notice.js";
 
@@ -70,6 +74,27 @@ export interface PromptSections {
 }
 
 export type RequestMessages = ContextWithSystemEvent["messages"];
+
+/** 会话里持久化的环境快照记录；不参与模型上下文，只在 resume/fork 时复用。 */
+const ENVIRONMENT_ENTRY = "system-prompt:environment";
+
+const environmentRecordSchema = Type.Object({ text: Type.String() });
+
+type EnvironmentRecord = Static<typeof environmentRecordSchema>;
+
+function findRecordedEnvironment(branch: readonly SessionEntry[]): string | undefined {
+  for (let index = branch.length - 1; index >= 0; index -= 1) {
+    const entry = branch[index];
+    if (
+      entry.type === "custom" &&
+      entry.customType === ENVIRONMENT_ENTRY &&
+      Value.Check(environmentRecordSchema, entry.data)
+    ) {
+      return entry.data.text;
+    }
+  }
+  return undefined;
+}
 
 // ── 格式化（纯函数，可测试）─────────────────────────────────────────────────
 
@@ -350,20 +375,26 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
       sandboxLines = notice.lines;
     }
   });
-  // 环境消息在会话开始时定稿：会话内 cwd、日期、沙箱状态都不再变化，保证
-  // 请求头字节稳定；跨天或切模式后由其它渠道提醒模型。
-  let environment: EnvironmentInfo | undefined;
-  function snapshotEnvironment(cwd: string): EnvironmentInfo {
-    return {
+  // 环境消息在会话开始时定稿并写成 custom entry：会话内不再变化，resume / fork
+  // 时复用记录，保证整段对话里环境消息逐字节不变；跨天或切模式后由其它渠道
+  // 提醒模型。
+  let environmentText: string | undefined;
+  function snapshotEnvironment(cwd: string): string {
+    return formatEnvironment({
       cwd,
       platform: process.platform,
       shell: (shellName ??= basename(getShellConfig().shell)),
       date: formatLocalDate(new Date()),
       sandbox: sandboxLines,
-    };
+    });
   }
   pi.on("session_start", (_event, ctx) => {
-    environment = snapshotEnvironment(ctx.cwd);
+    environmentText = findRecordedEnvironment(ctx.sessionManager.getBranch());
+    if (environmentText !== undefined) {
+      return;
+    }
+    environmentText = snapshotEnvironment(ctx.cwd);
+    pi.appendEntry<EnvironmentRecord>(ENVIRONMENT_ENTRY, { text: environmentText });
   });
 
   pi.on("before_agent_start", (event) => {
@@ -377,15 +408,12 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
     return;
   });
 
-  // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，所以每个请求
-  // 都会重新取日期；先去掉宿主无条件添加的 cwd section，再插入环境消息。
+  // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，消息本身不落
+  // 进聊天气泡；先去掉宿主无条件添加的 cwd section，再插入定稿的环境消息。
   pi.on("context_with_system", (event, ctx) => {
-    environment ??= snapshotEnvironment(ctx.cwd);
+    environmentText ??= snapshotEnvironment(ctx.cwd);
     return {
-      messages: insertEnvironmentMessage(
-        stripCwdSection(event.messages),
-        formatEnvironment(environment),
-      ),
+      messages: insertEnvironmentMessage(stripCwdSection(event.messages), environmentText),
     };
   });
 }

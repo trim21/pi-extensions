@@ -453,6 +453,7 @@ function createFakePi() {
       };
     },
   };
+  const appendEntry = vi.fn();
   const pi = {
     on: (name: string, handler: (event: unknown, ctx?: unknown) => unknown) => {
       handlers.set(name, handler);
@@ -460,9 +461,14 @@ function createFakePi() {
         handlers.delete(name);
       };
     },
+    appendEntry,
     events,
   } as unknown as ExtensionAPI;
-  return { events, handlers, pi };
+  return { appendEntry, events, handlers, pi };
+}
+
+function sessionCtx(cwd: string, branch: unknown[] = []) {
+  return { cwd, sessionManager: { getBranch: () => branch } };
 }
 
 interface PromptOptionsFixture {
@@ -569,12 +575,12 @@ describe("systemPromptExtension", () => {
   it("freezes the environment message at session start", () => {
     vi.setSystemTime(new Date("2026-12-09T23:59:00Z"));
     const startDate = formatLocalDate(new Date());
-    const { events, handlers, pi } = createFakePi();
+    const { appendEntry, events, handlers, pi } = createFakePi();
     systemPromptExtension(pi);
     events.emit(SANDBOX_NOTICE_CHANNEL, {
       lines: ["Sandbox: filesystem workspace-write, network block"],
     });
-    handlers.get("session_start")?.({}, { cwd: "/worktrees/proj" });
+    handlers.get("session_start")?.({}, sessionCtx("/worktrees/proj"));
 
     // 会话内切模式、跨天：env 保持会话开始时的快照
     events.emit(SANDBOX_NOTICE_CHANNEL, {
@@ -589,9 +595,37 @@ describe("systemPromptExtension", () => {
     ) as { messages?: RequestMessages } | undefined;
     const environment = result?.messages?.[0];
 
-    expect(environment?.role === "user" ? environment.content : undefined).toBe(
+    const text =
       "<environment>\nWorking directory: /worktrees/proj\nOS: linux\nShell: bash\n" +
-        `Date: ${startDate}\nSandbox: filesystem workspace-write, network block\n</environment>`,
+      `Date: ${startDate}\nSandbox: filesystem workspace-write, network block\n</environment>`;
+    expect(environment?.role === "user" ? environment.content : undefined).toBe(text);
+    expect(appendEntry).toHaveBeenCalledExactlyOnceWith("system-prompt:environment", {
+      text,
+    });
+  });
+
+  it("reuses the recorded environment after resume", () => {
+    const { appendEntry, handlers, pi } = createFakePi();
+    systemPromptExtension(pi);
+    const recorded =
+      "<environment>\nWorking directory: /worktrees/proj\nOS: linux\nShell: bash\n" +
+      "Date: 2026-12-01\n</environment>";
+    handlers.get("session_start")?.(
+      { reason: "resume" },
+      sessionCtx("/worktrees/other", [
+        { type: "custom", customType: "system-prompt:environment", data: { text: recorded } },
+      ]),
+    );
+
+    const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
+    const result = handlers.get("context_with_system")?.(
+      { messages },
+      { cwd: "/worktrees/other" },
+    ) as { messages?: RequestMessages } | undefined;
+
+    expect(appendEntry).not.toHaveBeenCalled();
+    expect(result?.messages?.[0]?.role === "user" ? result.messages[0].content : undefined).toBe(
+      recorded,
     );
   });
 
