@@ -4,17 +4,18 @@
 // 补 character 后按指定位置执行。
 // 需要 typescript-language-server 在 PATH；二进制缺失时整组跳过。
 // 服务器定义写进临时项目的 .pi/lsp.json，不依赖全局 ~/.pi/agent/lsp.json。
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import claudeCodeFileTools from "../src/claude-code/files.js";
 import { which } from "../src/lib/lsp/bin.js";
 import opencodeFileTools from "../src/opencode/files.js";
+import { it, type TempDirs } from "./temp-dirs.js";
 
 const hasTls = which("typescript-language-server") !== undefined;
 
@@ -140,8 +141,8 @@ const SERVERS = {
   },
 };
 
-async function setupProject() {
-  const directory = await mkdtemp(join(tmpdir(), "lsp-rename-e2e-"));
+async function setupProject(tempDirs: TempDirs) {
+  const directory = await tempDirs.create("lsp-rename-e2e-");
   await writeFile(join(directory, "package.json"), JSON.stringify({ name: "e2e" }));
   await writeFile(join(directory, "pnpm-lock.yaml"), "");
   await writeFile(
@@ -158,8 +159,8 @@ describe.concurrent.each(Object.entries(ENTRIES))(
   (_name, entry) => {
     it.runIf(hasTls)(
       "跨文件重命名：定义与引用同步更新，结果附诊断与 reads 快照",
-      async () => {
-        const { directory } = await setupProject();
+      async ({ tempDirs }) => {
+        const { directory } = await setupProject(tempDirs);
         const libPath = join(directory, "lib.ts");
         const mainPath = join(directory, "main.ts");
         await writeFile(
@@ -203,8 +204,8 @@ describe.concurrent.each(Object.entries(ENTRIES))(
 
     it.runIf(hasTls)(
       "同名不同符号报歧义并列出候选，补 character 后按指定位置执行",
-      async () => {
-        const { directory } = await setupProject();
+      async ({ tempDirs }) => {
+        const { directory } = await setupProject(tempDirs);
         const ambPath = join(directory, "amb.ts");
         await writeFile(ambPath, "const item = { item: 1 };\n");
         const { tools, emitSessionStart } = entry.load();
@@ -237,8 +238,8 @@ describe.concurrent.each(Object.entries(ENTRIES))(
 
     it.runIf(hasTls)(
       "该行没有目标符号时报可定位错误",
-      async () => {
-        const { directory } = await setupProject();
+      async ({ tempDirs }) => {
+        const { directory } = await setupProject(tempDirs);
         const mainPath = join(directory, "main.ts");
         await writeFile(mainPath, "const value = 1;\n");
         const { tools, emitSessionStart } = entry.load();

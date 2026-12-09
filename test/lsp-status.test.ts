@@ -1,13 +1,13 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 import type { LspServerAdapter } from "../src/lib/lsp/adapter.js";
 import { spawnProcess } from "../src/lib/lsp/launch.js";
 import { createLspService } from "../src/lib/lsp/lsp.js";
+import { it } from "./temp-dirs.js";
 
 const fixture = fileURLToPath(new URL("fixtures/mock-lsp-server.mjs", import.meta.url));
 
@@ -29,8 +29,8 @@ function unavailableAdapter(id: string): LspServerAdapter {
 }
 
 describe("LSP status", () => {
-  it("shows running servers and clears on shutdown", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-status-"));
+  it("shows running servers and clears on shutdown", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-status-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const service = createLspService([runningAdapter()], join(dir, "no-global.json"));
     const statuses: (string | undefined)[] = [];
@@ -46,8 +46,8 @@ describe("LSP status", () => {
     expect(statuses.at(-1)).toBeUndefined();
   });
 
-  it("marks servers that failed to spawn as unavailable", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-status-"));
+  it("marks servers that failed to spawn as unavailable", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-status-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const service = createLspService([unavailableAdapter("ruff")], join(dir, "no-global.json"));
     const statuses: (string | undefined)[] = [];
@@ -61,8 +61,8 @@ describe("LSP status", () => {
     await service.shutdownAll();
   });
 
-  it("refreshStatus re-renders the current server state", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lsp-status-"));
+  it("refreshStatus re-renders the current server state", async ({ tempDirs }) => {
+    const dir = await tempDirs.create("lsp-status-");
     await writeFile(join(dir, "a.py"), "x = 1\n");
     const service = createLspService([runningAdapter()], join(dir, "no-global.json"));
     const statuses: (string | undefined)[] = [];

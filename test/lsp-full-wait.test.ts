@@ -3,17 +3,17 @@
 // 服务器声明支持 pull 但对 textDocument/diagnostic 不回应时，full 模式在 pull
 // 超时后不重试 pull，而是继续等 push 兜底到预算结束（本例把 10s 预算改短）。
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 
 import { create } from "../src/lib/lsp/client.js";
+import { it } from "./temp-dirs.js";
 
-it("full 模式在 pull 挂起后仍等 push 兜底到预算结束", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "full-pull-hang-"));
+it("full 模式在 pull 挂起后仍等 push 兜底到预算结束", async ({ tempDirs }) => {
+  const directory = await tempDirs.create("full-pull-hang-");
   const file = join(directory, "a.py");
   await writeFile(file, "x = 1\n");
 

@@ -1,17 +1,17 @@
 // 回归测试：pull 请求挂起（服务器无响应）时，waitForDiagnostics 不应无限
 // 重试阻塞编辑——pull 超时后放弃重试，等 push 兜底到窗口结束即返回。
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 
 import { create } from "../src/lib/lsp/client.js";
+import { it } from "./temp-dirs.js";
 
-it("stops retrying pull after request timeout when server never responds", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "pull-hang-"));
+it("stops retrying pull after request timeout when server never responds", async ({ tempDirs }) => {
+  const directory = await tempDirs.create("pull-hang-");
   await writeFile(join(directory, "a.py"), "x = 1\n");
 
   const serverPath = fileURLToPath(new URL("fixtures/pull-hang-server.mjs", import.meta.url));
