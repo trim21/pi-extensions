@@ -360,10 +360,11 @@ export function stripCwdSection(messages: RequestMessages): RequestMessages {
 /** prompt.md 相对本模块的路径（import.meta.url 保证打包/链接后仍可解析） */
 const PROMPT_PATH = fileURLToPath(new URL("prompt.md", import.meta.url));
 
-export default function systemPromptExtension(pi: ExtensionAPI) {
-  // 模块加载时读一次并缓存；prompt.md 随扩展分发，缺失时直接抛错（扩展
-  // 加载失败会显示可定位的错误），不静默降级。
-  const staticPrompt = readFileSync(PROMPT_PATH, "utf8");
+/**
+ * 环境快照与逐请求注入，独立于 prompt 组合：主会话与子代理都注册，子代理只拿
+ * 环境消息，不拿 project instructions / skills / prompt.md 的组合逻辑。
+ */
+export function registerEnvironmentMessage(pi: ExtensionAPI): void {
   // getShellConfig 在没有 bash 的机器上会 spawn which，只在首次请求解析一次
   let shellName: string | undefined;
   // 沙箱状态由 bwrap 入口在 session_start 广播；env 只汇报会话开始那一刻的
@@ -397,6 +398,22 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
     pi.appendEntry<EnvironmentRecord>(ENVIRONMENT_ENTRY, { text: environmentText });
   });
 
+  // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，消息本身不落
+  // 进聊天气泡；先去掉宿主无条件添加的 cwd section，再插入定稿的环境消息。
+  pi.on("context_with_system", (event, ctx) => {
+    environmentText ??= snapshotEnvironment(ctx.cwd);
+    return {
+      messages: insertEnvironmentMessage(stripCwdSection(event.messages), environmentText),
+    };
+  });
+}
+
+export default function systemPromptExtension(pi: ExtensionAPI) {
+  // 模块加载时读一次并缓存；prompt.md 随扩展分发，缺失时直接抛错（扩展
+  // 加载失败会显示可定位的错误），不静默降级。
+  const staticPrompt = readFileSync(PROMPT_PATH, "utf8");
+  registerEnvironmentMessage(pi);
+
   pi.on("before_agent_start", (event) => {
     const options: MutablePromptOptions = event.systemPromptOptions;
     if (!options.sections) {
@@ -406,14 +423,5 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
     options.customPrompt = customPrompt;
     Object.assign(options.sections, sections);
     return;
-  });
-
-  // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，消息本身不落
-  // 进聊天气泡；先去掉宿主无条件添加的 cwd section，再插入定稿的环境消息。
-  pi.on("context_with_system", (event, ctx) => {
-    environmentText ??= snapshotEnvironment(ctx.cwd);
-    return {
-      messages: insertEnvironmentMessage(stripCwdSection(event.messages), environmentText),
-    };
   });
 }

@@ -593,7 +593,7 @@ export class BwrapRuntime {
         throw new Error(UNSANDBOXED_DENIED);
       }
       // 先按 approvalRules 自动判定：allow 直接放行，deny 直接拒绝，未命中才弹框。
-      // 规则集跟随 this.resolved，reload 或追加规则后无需重建
+      // 规则集跟随 this.resolved，模式切换或追加规则后无需重建
       const ruleSet = createApprovalRuleSet({
         rules: () => this.resolve(request.ctx).approvalRules,
         suggestPatterns: commandPatternsFor,
@@ -961,12 +961,6 @@ export class BwrapRuntime {
         description: "Network: unrestricted",
         flags: Type.Object({}),
       },
-      "bwrap-reload": {
-        name: "bwrap-reload",
-        usage: "",
-        description: "Reload bwrap config and restart the network stack",
-        flags: Type.Object({}),
-      },
       "bwrap-deny-request": {
         name: "bwrap-deny-request",
         usage: "",
@@ -1025,14 +1019,6 @@ export class BwrapRuntime {
       });
     }
 
-    pi.registerCommand("bwrap-reload", {
-      description: specs["bwrap-reload"].description,
-      handler: (args, ctx) =>
-        this.runCommand(pi, specs["bwrap-reload"], args, ctx, (commandCtx) => {
-          this.reload(pi, commandCtx);
-        }),
-    });
-
     for (const [name, deny] of [
       ["bwrap-deny-request", true],
       ["bwrap-allow-request", false],
@@ -1045,20 +1031,6 @@ export class BwrapRuntime {
           ),
       });
     }
-  }
-
-  private reload(pi: ExtensionAPI, ctx: ExtensionCommandContext): void {
-    this.resolved = undefined;
-    this.bwrapUnavailable = false;
-    const runtime = this.resolve(ctx);
-    // /reload 丢弃会话内覆盖值、回到配置文件；记录新状态，避免下次 resume 复活旧值
-    pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
-      fs: runtime.fs,
-      network: runtime.network,
-      denyRequests: this.policy.deniesRequests(),
-    });
-    ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("accent", this.statusLabel(runtime)));
-    ctx.ui.notify(`bwrap config reloaded (${this.modeText(runtime)})`, "info");
   }
 
   private switchMode(pi: ExtensionAPI, change: SandboxChange, ctx: ExtensionCommandContext): void {

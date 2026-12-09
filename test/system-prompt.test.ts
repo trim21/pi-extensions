@@ -29,6 +29,7 @@ import systemPromptExtension, {
   formatTools,
   insertEnvironmentMessage,
   type PromptSections,
+  registerEnvironmentMessage,
   type RequestMessages,
   stripCwdSection,
 } from "../src/system-prompt/index.js";
@@ -602,6 +603,22 @@ describe("systemPromptExtension", () => {
     expect(appendEntry).toHaveBeenCalledExactlyOnceWith("system-prompt:environment", {
       text,
     });
+  });
+
+  it("registers environment injection without the prompt-composition handlers", () => {
+    vi.setSystemTime(new Date("2026-12-09T12:00:00Z"));
+    const { handlers, pi } = createFakePi();
+    registerEnvironmentMessage(pi);
+    expect(handlers.has("before_agent_start")).toBe(false);
+
+    handlers.get("session_start")?.({}, sessionCtx("/sub/proj"));
+    const messages: RequestMessages = [{ role: "user", content: "hi", timestamp: 1 }];
+    const result = handlers.get("context_with_system")?.({ messages }, { cwd: "/sub/proj" }) as
+      { messages?: RequestMessages } | undefined;
+
+    expect(
+      result?.messages?.[0]?.role === "user" ? result.messages[0].content : undefined,
+    ).toContain("<environment>\nWorking directory: /sub/proj\n");
   });
 
   it("reuses the recorded environment after resume", () => {

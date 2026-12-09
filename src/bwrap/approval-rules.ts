@@ -271,7 +271,7 @@ export interface ApprovalRuleSet {
 /**
  * 审批规则集：命令自动判定、allow 覆盖查询、待允许模式与规则追加的唯一 owner。
  * 规则数组的顺序即优先级：靠后优先（项目规则经 deepMerge 排在全局规则之后）。
- * 三条协作方由调用方注入：规则 getter（reload 或追加后无需重建规则集）、
+ * 三条协作方由调用方注入：规则 getter（模式切换或追加后无需重建规则集）、
  * 候选模式生成、持久化副作用（文件读写留在调用方）。
  */
 export function createApprovalRuleSet(options: ApprovalRuleSetOptions): ApprovalRuleSet {

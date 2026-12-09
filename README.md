@@ -207,7 +207,6 @@ bash 工具（opencode 风格 `bash`、Claude Code 风格 `Bash`）注册了 `da
 - `/bwrap` — 显示当前两轴模式和路径配置
 - `/bwrap-fs-readonly` / `/bwrap-fs-workspace-write` / `/bwrap-fs-allow-all` — 切换 fs 模式
 - `/bwrap-network-block` / `/bwrap-network-limited` / `/bwrap-network-allow-all` — 切换 network 模式
-- `/bwrap-reload` — 重载 bwrap 配置并重启网络栈
 - `/bwrap-deny-request` — 拒绝模型的非沙盒请求，不再弹审批框
 - `/bwrap-allow-request` — 恢复非沙盒请求的审批
 
