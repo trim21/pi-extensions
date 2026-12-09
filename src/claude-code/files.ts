@@ -20,6 +20,7 @@ import {
   recordRead,
   recordReads,
   requireCurrentRead,
+  requireUnchangedRead,
   restoreReads,
   snapshotOf,
 } from "../lib/file-reads.js";
@@ -381,6 +382,8 @@ export function registerFileTools(
               if (contentOld.trim() !== "") {
                 throw new Error("Cannot create new file - file already exists.");
               }
+              // 已存在的空文件仍算“覆盖”，tracking 开启时要求先读；新建文件不要求
+              await requireTrackedRead(state, readTracking, filePath, contentOld);
             }
           } catch (error) {
             if (error instanceof Error && "code" in error && error.code === "ENOENT") {
@@ -545,6 +548,10 @@ export function registerFileTools(
         } catch (error) {
           if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
             throw error;
+          }
+          // 文件已不存在：若本会话读过它，说明读后被删除，要求重新 Read
+          if (readTracking) {
+            await requireUnchangedRead(state, filePath);
           }
         }
         signal?.throwIfAborted();

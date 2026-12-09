@@ -719,6 +719,15 @@ describe("Read, Edit, and Write", () => {
     expect(await readFile(newFile, "utf8")).toBe("content\n");
     expect(created.content[0].text).toBe(`The file ${newFile} has been updated successfully.`);
 
+    // 已存在的空文件也算覆盖：未读时拒绝，读后可以填充
+    await expect(
+      call(
+        tools.get("Edit")!,
+        { file_path: emptyFile, old_string: "", new_string: "filled\n" },
+        ctx,
+      ),
+    ).rejects.toThrow(/File has not been read yet/);
+    await call(tools.get("Read")!, { file_path: emptyFile }, ctx);
     await call(
       tools.get("Edit")!,
       { file_path: emptyFile, old_string: "", new_string: "filled\n" },
@@ -732,6 +741,22 @@ describe("Read, Edit, and Write", () => {
     await expect(
       call(tools.get("Edit")!, { file_path: nonEmpty, old_string: "", new_string: "x" }, ctx),
     ).rejects.toThrow(/Cannot create new file - file already exists\./);
+  });
+
+  it("refuses Write after the read file was deleted", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "cc-write-deleted-"));
+    const file = join(directory, "deleted.txt");
+    await writeFile(file, "old\n", "utf8");
+    const tools = loadTools();
+    const ctx = context(directory);
+
+    await call(tools.get("Read")!, { file_path: file }, ctx);
+    await rm(file);
+
+    await expect(
+      call(tools.get("Write")!, { file_path: file, content: "new\n" }, ctx),
+    ).rejects.toThrow(/File has been modified since read/);
+    await expect(readFile(file, "utf8")).rejects.toThrow(/ENOENT/);
   });
 
   it("matches quotes exactly, without normalization or style rewriting", async () => {
