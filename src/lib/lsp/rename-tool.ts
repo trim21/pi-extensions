@@ -42,6 +42,22 @@ export interface LspRenameOptions {
   recordReads?: (applied: readonly AppliedFileEdit[]) => Promise<Record<string, unknown>>;
 }
 
+/**
+ * 在 per-file mutation queue 内重新读盘再写：展开到写盘之间若文件被其他写工具
+ * 改动，拒绝覆盖（多文件 rename 可能已有前序文件落盘，不回滚）。
+ */
+export async function writeRenamedFile(fileEdit: AppliedFileEdit): Promise<void> {
+  await withFileMutationQueue(fileEdit.path, async () => {
+    const current = await readFile(fileEdit.path, "utf8");
+    if (current !== fileEdit.oldText) {
+      throw new Error(
+        `File has been modified since the rename was prepared: ${fileEdit.path}. Re-run the rename.`,
+      );
+    }
+    await writeFile(fileEdit.path, fileEdit.newText, "utf8");
+  });
+}
+
 const LSP_RENAME_PROMPT = readFileSync(
   fileURLToPath(new URL("lsp-rename.md", import.meta.url)),
   "utf8",
@@ -191,7 +207,7 @@ export function registerLspRenameTool(
       }
       // 先逐个文件审批、再逐个写盘：用户在第二个文件上拒绝时不该留下半个 rename。
       // 变更前后内容已由 expandWorkspaceEdit 在内存里算好，审批框展示的就是要写入的
-      // 内容；对话框停留期间的外部改动由写保护的指纹校验兜住。
+      // 内容；展开与写盘之间若有其他写工具改动，由 writeRenamedFile 在队列内复查。
       for (const fileEdit of applied) {
         await guardWriteAccess(ctx, {
           toolName: "lsp-rename",
@@ -204,9 +220,7 @@ export function registerLspRenameTool(
 
       const diffs: string[] = [];
       for (const fileEdit of applied) {
-        await withFileMutationQueue(fileEdit.path, async () => {
-          await writeFile(fileEdit.path, fileEdit.newText, "utf8");
-        });
+        await writeRenamedFile(fileEdit);
         diffs.push(
           `### ${fileEdit.path} (${fileEdit.changeCount} edit(s))\n\n\`\`\`diff\n${generateDiffString(fileEdit.oldText, fileEdit.newText).diff}\n\`\`\``,
         );
