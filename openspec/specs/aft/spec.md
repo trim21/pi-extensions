@@ -202,22 +202,22 @@ aft 引擎自带备份、undo 栈、命名 checkpoint 以及 `safety` / `delete`
 #### Scenario: outline 的文件条目
 
 - **WHEN** `aft_outline` 以 files 模式分析目录
-- **THEN** 载荷带引擎返回的 `files` 条目（`path` / `language` / `symbols` / `lines`）与截断标记，外加与工具输出一致的 `text`
+- **THEN** 载荷由该工具的 `structuredSchema` 定义，包含 files 模式的条目与截断标记，外加与工具输出一致的 `text`
 
 #### Scenario: zoom 的符号与注解
 
 - **WHEN** `aft_zoom` 查看一个符号
-- **THEN** 载荷带 `name` / `kind` / `range` / `content` / `context_before` / `context_after` / `annotations`（`calls_out` / `called_by`）
+- **THEN** 载荷由该工具的 `structuredSchema` 定义，包含符号源码、上下文与调用图注解
 
 #### Scenario: callgraph 按 op 取字段
 
 - **WHEN** `aft_callgraph` 以任一 `op` 查询
-- **THEN** 载荷带该 op 的引擎字段（`callers` / `children` / `paths` / `hops` / `total_*` / `truncated` 等）与 `text`，脚本按自己传入的 `op` 取用
+- **THEN** 载荷由该工具的 `structuredSchema` 定义；可用字段随 `op` 不同，脚本按 schema 与自己传入的 `op` 取用
 
 #### Scenario: search 的命中列表
 
 - **WHEN** `aft_search` 返回命中
-- **THEN** 载荷带引擎的 `results` 条目（符号命中与降级时的 grep 行两种形状都在）、查询解释与截断/降级状态
+- **THEN** 载荷由该工具的 `structuredSchema` 定义，包含命中列表、查询解释与截断/降级状态
 
 #### Scenario: 引擎新增字段不导致失败
 
