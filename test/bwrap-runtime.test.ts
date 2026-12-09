@@ -71,6 +71,8 @@ function setupRuntime(
     registerFlag: vi.fn(),
     on: vi.fn(),
     registerCommand: vi.fn(),
+    appendEntry: vi.fn(),
+    sendMessage: vi.fn(),
     events: { emit: vi.fn(), on: vi.fn() },
   };
   runtime.setup(pi as never);
@@ -88,29 +90,44 @@ function fullAccessContext(ui: unknown, abort: () => void = vi.fn(), cwd = proce
   } as never;
 }
 
-function broadcastSandboxNotice(
-  pi: { on: ReturnType<typeof vi.fn> },
+function sessionContext(
+  branch: unknown[] = [],
+  cwd = process.cwd(),
   hasUI = true,
-): { lines: string[] } | undefined {
-  const call = pi.on.mock.calls.find((c) => c[0] === "session_start");
-  const handler = call?.[1] as (
-    event: unknown,
-    ctx: { cwd: string; hasUI: boolean; ui: unknown },
-  ) => void;
+): {
+  cwd: string;
+  hasUI: boolean;
+  ui: unknown;
+  sessionManager: { getBranch: () => unknown[] };
+} {
   const ui = { notify: vi.fn(), setStatus: vi.fn(), theme: { fg: (_c: string, t: string) => t } };
-  handler({}, { cwd: process.cwd(), hasUI, ui });
-  const emit = (pi as unknown as { events: { emit: ReturnType<typeof vi.fn> } }).events.emit;
-  return emit.mock.calls.at(-1)?.[1] as { lines: string[] } | undefined;
+  return { cwd, hasUI, ui, sessionManager: { getBranch: () => branch } };
 }
 
-function startSession(runtime: BwrapRuntime, pi: { on: ReturnType<typeof vi.fn> }) {
+function sessionStartHandler(pi: { on: ReturnType<typeof vi.fn> }) {
   const call = pi.on.mock.calls.find((c) => c[0] === "session_start");
-  const handler = call?.[1] as (
-    event: unknown,
-    ctx: { cwd: string; hasUI: boolean; ui: unknown },
-  ) => void;
-  const ui = { notify: vi.fn(), setStatus: vi.fn(), theme: { fg: (_c: string, t: string) => t } };
-  handler({}, { cwd: process.cwd(), hasUI: true, ui });
+  return call?.[1] as (event: unknown, ctx: unknown) => void;
+}
+
+function lastSandboxNotice(pi: { events: { emit: ReturnType<typeof vi.fn> } }) {
+  return pi.events.emit.mock.calls.at(-1)?.[1] as { lines: string[] } | undefined;
+}
+
+function broadcastSandboxNotice(
+  pi: { on: ReturnType<typeof vi.fn>; events: { emit: ReturnType<typeof vi.fn> } },
+  hasUI = true,
+): { lines: string[] } | undefined {
+  sessionStartHandler(pi)({}, sessionContext([], process.cwd(), hasUI));
+  return lastSandboxNotice(pi);
+}
+
+function startSession(
+  runtime: BwrapRuntime,
+  pi: { on: ReturnType<typeof vi.fn>; events: { emit: ReturnType<typeof vi.fn> } },
+  branch: unknown[] = [],
+): { lines: string[] } | undefined {
+  sessionStartHandler(pi)({}, sessionContext(branch));
+  return lastSandboxNotice(pi);
 }
 
 /** 调用已注册的 /bwrap-* 命令处理器（runCommand → handler(args, ctx)）。 */
@@ -968,6 +985,68 @@ describe("BwrapRuntime", () => {
       const { pi } = setupRuntime();
       const notice = broadcastSandboxNotice(pi, false);
       expect(notice?.lines).toContainEqual(expect.stringContaining("headless session"));
+    });
+  });
+
+  describe("persisted sandbox state", () => {
+    it("records mode switches in the session", async () => {
+      const { pi } = setupRuntime();
+      await runBwrapCommand(pi, "bwrap-fs-allow-all", commandContext().ctx);
+      expect(pi.appendEntry).toHaveBeenLastCalledWith(
+        "bwrap:sandbox-state",
+        expect.objectContaining({ fs: "allow-all" }),
+      );
+    });
+
+    it("records the deny-request toggle in the session", async () => {
+      const { pi } = setupRuntime();
+      await runBwrapCommand(pi, "bwrap-deny-request", commandContext().ctx);
+      expect(pi.appendEntry).toHaveBeenLastCalledWith(
+        "bwrap:sandbox-state",
+        expect.objectContaining({ denyRequests: true }),
+      );
+    });
+
+    it("restores the recorded modes on session start", () => {
+      const { runtime, pi } = setupRuntime();
+      const notice = startSession(runtime, pi, [
+        {
+          type: "custom",
+          customType: "bwrap:sandbox-state",
+          data: { fs: "allow-all", network: "allow-all" },
+        },
+      ]);
+      expect(notice?.lines[0]).toBe("Sandbox: filesystem allow-all, network allow-all");
+    });
+
+    it("restores the deny-request toggle on session start", () => {
+      const policy = createRequestPolicy();
+      const { runtime, pi } = setupRuntime(policy);
+      startSession(runtime, pi, [
+        {
+          type: "custom",
+          customType: "bwrap:sandbox-state",
+          data: { fs: "workspace-write", network: "block", denyRequests: true },
+        },
+      ]);
+      expect(policy.deniesRequests()).toBe(true);
+    });
+
+    it("ignores recorded state for a fixed sandbox", () => {
+      const config: BwrapConfig = {
+        fs: { mode: "readonly", writablePaths: [], extraWritablePaths: [], denyPaths: [] },
+        network: { mode: "block", allowlist: [] },
+        extraArgs: [],
+      };
+      const { runtime, pi } = setupRuntime(createRequestPolicy(), config);
+      const notice = startSession(runtime, pi, [
+        {
+          type: "custom",
+          customType: "bwrap:sandbox-state",
+          data: { fs: "allow-all", network: "allow-all" },
+        },
+      ]);
+      expect(notice?.lines[0]).toContain("filesystem readonly, network block");
     });
   });
 

@@ -9,11 +9,12 @@ import {
   type ExtensionCommandContext,
   type ExtensionContext,
   getAgentDir,
+  type SessionEntry,
   truncateTail,
   type TruncationResult,
 } from "@earendil-works/pi-coding-agent";
 import { throttle } from "lodash-es";
-import { type TObject, Type } from "typebox";
+import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { type CommandSpec, parseCommand } from "../lib/cli.js";
@@ -23,6 +24,7 @@ import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { formatDisplayPath } from "../lib/path.js";
 import { createRequestPolicy, type RequestPolicy } from "../lib/request-policy.js";
 import { createSandboxNotice, SANDBOX_NOTICE_CHANNEL } from "../lib/sandbox-notice.js";
+import { stringEnum } from "../lib/string-enum.js";
 import { type SelectAction, selectMultiple, selectWithOptionalInput } from "../lib/ui.js";
 import {
   type ApprovalRule,
@@ -35,9 +37,11 @@ import {
   bwrapConfigFileSchema,
   findBwrap,
   findMihomo,
+  FS_MODES,
   type FsMode,
   getBwrapConfigPaths,
   loadBwrapConfig,
+  NETWORK_MODES,
   type NetworkMode,
   resolveBwrap,
   resolveBwrapPath,
@@ -276,6 +280,34 @@ export interface SandboxChange {
   network?: NetworkMode;
 }
 
+/**
+ * 会话里持久化的沙箱状态：切模式与 deny 开关都只改内存，resume / fork 时从这里
+ * 恢复；没有记录（新会话或记录被压缩裁掉）就回到配置文件的值。
+ */
+const SANDBOX_STATE_ENTRY = "bwrap:sandbox-state";
+
+const sandboxStateSchema = Type.Object({
+  fs: Type.Optional(stringEnum(FS_MODES)),
+  network: Type.Optional(stringEnum(NETWORK_MODES)),
+  denyRequests: Type.Optional(Type.Boolean()),
+});
+
+type SandboxState = Static<typeof sandboxStateSchema>;
+
+function findSandboxState(branch: readonly SessionEntry[]): SandboxState | undefined {
+  for (let index = branch.length - 1; index >= 0; index -= 1) {
+    const entry = branch[index];
+    if (
+      entry.type === "custom" &&
+      entry.customType === SANDBOX_STATE_ENTRY &&
+      Value.Check(sandboxStateSchema, entry.data)
+    ) {
+      return entry.data;
+    }
+  }
+  return undefined;
+}
+
 const FS_LABELS: Record<FsMode, string> = {
   readonly: "fs readonly: read-only filesystem",
   "workspace-write": "fs workspace-write: / is read-only, /tmp/ and the workspace are writable",
@@ -449,7 +481,10 @@ export class BwrapRuntime {
     pi.on("session_start", (_event, ctx) => {
       this.resolved = undefined;
       this.bwrapUnavailable = false;
-      this.policy.setDenyRequests(false);
+      // 固定沙箱不接受会话里恢复的模式：它由声明配置决定，放宽会破坏隔离。
+      const state =
+        this.config === undefined ? findSandboxState(ctx.sessionManager.getBranch()) : undefined;
+      this.policy.setDenyRequests(state?.denyRequests ?? false);
       if (process.platform === "win32") {
         // Windows 没有 bubblewrap：不做 bwrap 检测、不显示 bwrap 状态，
         // 每条 bash 命令在 execute 时逐条人工审批，模型无需知道 bwrap 的存在。
@@ -457,7 +492,10 @@ export class BwrapRuntime {
         ctx.ui.notify("Every bash command requires user approval before it runs.", "info");
         return;
       }
-      const runtime = this.resolve(ctx);
+      const runtime =
+        state === undefined
+          ? this.resolve(ctx)
+          : this.setMode(ctx.cwd, { fs: state.fs, network: state.network });
       if (runtime.bwrapEnabled) {
         try {
           findBwrap(runtime.bwrapPath);
@@ -991,7 +1029,7 @@ export class BwrapRuntime {
       description: specs["bwrap-reload"].description,
       handler: (args, ctx) =>
         this.runCommand(pi, specs["bwrap-reload"], args, ctx, (commandCtx) => {
-          this.reload(commandCtx);
+          this.reload(pi, commandCtx);
         }),
     });
 
@@ -1003,16 +1041,22 @@ export class BwrapRuntime {
         description: specs[name].description,
         handler: (args, ctx) =>
           this.runCommand(pi, specs[name], args, ctx, (commandCtx) =>
-            this.setDenyRequests(deny, commandCtx),
+            this.setDenyRequests(pi, deny, commandCtx),
           ),
       });
     }
   }
 
-  private reload(ctx: ExtensionCommandContext): void {
+  private reload(pi: ExtensionAPI, ctx: ExtensionCommandContext): void {
     this.resolved = undefined;
     this.bwrapUnavailable = false;
     const runtime = this.resolve(ctx);
+    // /reload 丢弃会话内覆盖值、回到配置文件；记录新状态，避免下次 resume 复活旧值
+    pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
+      fs: runtime.fs,
+      network: runtime.network,
+      denyRequests: this.policy.deniesRequests(),
+    });
     ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("accent", this.statusLabel(runtime)));
     ctx.ui.notify(`bwrap config reloaded (${this.modeText(runtime)})`, "info");
   }
@@ -1023,6 +1067,11 @@ export class BwrapRuntime {
       return;
     }
     const runtime = this.setMode(ctx.cwd, change);
+    pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
+      fs: runtime.fs,
+      network: runtime.network,
+      denyRequests: this.policy.deniesRequests(),
+    });
     ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("accent", this.statusLabel(runtime)));
     notifyChange(ctx, change);
     if (change.fs !== undefined) {
@@ -1082,15 +1131,20 @@ export class BwrapRuntime {
    * 切换非沙盒请求策略：拒绝时模型的提权请求（bash 的 `dangerouslyDisableSandbox`、
    * 编辑类工具的工作区外写入）直接按用户拒绝处理，不再弹审批框。
    */
-  private setDenyRequests(deny: boolean, ctx: ExtensionCommandContext): void {
+  private setDenyRequests(pi: ExtensionAPI, deny: boolean, ctx: ExtensionCommandContext): void {
     this.policy.setDenyRequests(deny);
+    const runtime = this.resolve(ctx);
+    pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
+      fs: runtime.fs,
+      network: runtime.network,
+      denyRequests: deny,
+    });
     ctx.ui.notify(
       deny
         ? "Non-sandbox requests are denied without approval; /bwrap-allow-request restores approval."
         : "Non-sandbox requests require user approval again.",
       "info",
     );
-    const runtime = this.resolve(ctx);
     if (ctx.hasUI && runtime.bwrapEnabled && !this.bwrapUnavailable) {
       ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("accent", this.statusLabel(runtime)));
     }
