@@ -15,14 +15,18 @@
  *   保持绝对，保证同一项目在不同 worktree 下渲染结果一致；
  * - prompt.md 中的 {{tools}} {{guidelines}} {{project_context}} {{skills}}
  *   {{append}} 占位符决定每个动态块的位置；占位符被删掉时
- *   对应块追加到末尾。
+ *   对应块追加到末尾；
+ * - system prompt 保持逐字节静态：工作目录、OS、shell 与日期不写进 prompt，改由
+ *   context_with_system 阶段注入的一条 <environment> user 消息提供，日期是请求
+ *   发生时的本地日期。
  */
 
 import { readFileSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { type ExtensionAPI, getShellConfig } from "@earendil-works/pi-coding-agent";
 
 // ── types ────────────────────────────────────────────────────────────────────
 
@@ -220,6 +224,42 @@ export function buildSystemPromptText(promptMd: string, options: PromptInputs): 
   });
 }
 
+// ── 环境信息（纯函数，可测试）───────────────────────────────────────────────
+
+export interface EnvironmentInfo {
+  cwd: string;
+  platform: string;
+  shell: string;
+  /** 本地时区的 YYYY-MM-DD */
+  date: string;
+}
+
+/** 渲染 <environment> 消息文本 */
+export function formatEnvironment(info: EnvironmentInfo): string {
+  return [
+    "<environment>",
+    `Working directory: ${info.cwd.replaceAll("\\", "/")}`,
+    `OS: ${info.platform}`,
+    `Shell: ${info.shell}`,
+    `Date: ${info.date}`,
+    "</environment>",
+  ].join("\n");
+}
+
+/** 本地时区下的 YYYY-MM-DD（不能用 toISOString，那是 UTC） */
+export function formatLocalDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** 把环境消息插到 leading system message 之后；没有 system 头时插到最前面 */
+export function insertEnvironmentMessage(messages: AgentMessage[], text: string): AgentMessage[] {
+  const index = messages[0]?.role === "system" ? 1 : 0;
+  const environment: AgentMessage = { role: "user", content: text, timestamp: Date.now() };
+  return [...messages.slice(0, index), environment, ...messages.slice(index)];
+}
+
 // ── extension ────────────────────────────────────────────────────────────────
 
 /** prompt.md 相对本模块的路径（import.meta.url 保证打包/链接后仍可解析） */
@@ -229,6 +269,8 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
   // 模块加载时读一次并缓存；prompt.md 随扩展分发，缺失时直接抛错（扩展
   // 加载失败会显示可定位的错误），不静默降级。
   const staticPrompt = readFileSync(PROMPT_PATH, "utf8");
+  // getShellConfig 在没有 bash 的机器上会 spawn which，只在首次请求解析一次
+  let shellName: string | undefined;
 
   // 每轮替换 system prompt。返回的 systemPrompt 是最终值，完全覆盖 pi
   // 默认 prompt（含 SYSTEM.md / --system-prompt 内容）。
@@ -236,5 +278,17 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
     return {
       systemPrompt: buildSystemPromptText(staticPrompt, event.systemPromptOptions),
     };
+  });
+
+  // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，所以每个请求
+  // 都会重新取日期。
+  pi.on("context_with_system", (event, ctx) => {
+    const text = formatEnvironment({
+      cwd: ctx.cwd,
+      platform: process.platform,
+      shell: (shellName ??= basename(getShellConfig().shell)),
+      date: formatLocalDate(new Date()),
+    });
+    return { messages: insertEnvironmentMessage(event.messages, text) };
   });
 }

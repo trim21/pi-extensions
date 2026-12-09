@@ -3,21 +3,27 @@
  * - formatTools / formatGuidelines / formatContextFiles / formatSkills: block rendering
  * - buildPrompt: placeholder substitution and tail fallback
  * - buildSystemPromptText: full assembly against the real prompt.md
+ * - formatEnvironment / formatLocalDate / insertEnvironmentMessage: 环境消息
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { formatAgentListSection } from "../src/spawn-agent.js";
-import {
+import systemPromptExtension, {
   buildPrompt,
   buildSystemPromptText,
   formatContextFiles,
+  formatEnvironment,
   formatGuidelines,
+  formatLocalDate,
   formatPromptPath,
   formatSkills,
   formatTools,
+  insertEnvironmentMessage,
 } from "../src/system-prompt/index.js";
 
 const PROMPT_MD = readFileSync(
@@ -306,6 +312,13 @@ describe("buildSystemPromptText", () => {
     );
   });
 
+  it("keeps the system prompt identical across dates", () => {
+    vi.setSystemTime(new Date("2026-12-09T23:59:00Z"));
+    const first = buildSystemPromptText(PROMPT_MD, worktreeInputs("/worktrees/proj"));
+    vi.setSystemTime(new Date("2026-12-10T00:01:00Z"));
+    expect(buildSystemPromptText(PROMPT_MD, worktreeInputs("/worktrees/proj"))).toBe(first);
+  });
+
   it("matches a machine-independent snapshot", () => {
     vi.setSystemTime(new Date("2026-04-16T12:34:56Z"));
     const out = buildSystemPromptText(PROMPT_MD, {
@@ -333,5 +346,108 @@ describe("buildSystemPromptText", () => {
     });
 
     expect(out).toMatchSnapshot();
+  });
+});
+
+describe("formatEnvironment", () => {
+  it("renders a single environment block", () => {
+    expect(
+      formatEnvironment({
+        cwd: "/repo/proj",
+        platform: "linux",
+        shell: "bash",
+        date: "2026-12-09",
+      }),
+    ).toBe(
+      "<environment>\nWorking directory: /repo/proj\nOS: linux\nShell: bash\nDate: 2026-12-09\n</environment>",
+    );
+  });
+
+  it("renders Windows paths with forward slashes", () => {
+    const out = formatEnvironment({
+      cwd: String.raw`C:\work\proj`,
+      platform: "win32",
+      shell: "bash",
+      date: "2026-12-09",
+    });
+    expect(out).toContain("Working directory: C:/work/proj\nOS: win32");
+  });
+});
+
+describe("formatLocalDate", () => {
+  it("formats local calendar fields as YYYY-MM-DD", () => {
+    expect(formatLocalDate(new Date(2026, 11, 9, 23, 59))).toBe("2026-12-09");
+    expect(formatLocalDate(new Date(2026, 0, 1, 0, 0))).toBe("2026-01-01");
+  });
+});
+
+describe("insertEnvironmentMessage", () => {
+  it("inserts the environment message after the leading system message", () => {
+    vi.setSystemTime(new Date("2026-12-09T10:00:00Z"));
+    const system = { role: "system", content: "prompt" } as AgentMessage;
+    const user = { role: "user", content: "hi", timestamp: 1 } as AgentMessage;
+
+    const messages = insertEnvironmentMessage([system, user], "env");
+
+    expect(messages.map((message) => message.role)).toEqual(["system", "user", "user"]);
+    expect(messages[1]).toEqual({ role: "user", content: "env", timestamp: Date.now() });
+    expect(messages[2]).toBe(user);
+  });
+
+  it("inserts at the front when there is no system message", () => {
+    const messages = insertEnvironmentMessage([], "env");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.role).toBe("user");
+  });
+
+  it("leaves the input list untouched", () => {
+    const messages = [{ role: "system", content: "prompt" } as AgentMessage];
+    insertEnvironmentMessage(messages, "env");
+    expect(messages).toHaveLength(1);
+  });
+});
+
+type AnyHandler = (event: any, ctx: any) => unknown;
+
+function noop() {}
+
+function recordHandler(handlers: Map<string, AnyHandler>) {
+  return (name: string, handler: AnyHandler) => {
+    handlers.set(name, handler);
+    return noop;
+  };
+}
+
+function loadHandlers() {
+  const handlers = new Map<string, AnyHandler>();
+  const pi = { on: recordHandler(handlers) } as unknown as ExtensionAPI;
+  systemPromptExtension(pi);
+  return handlers;
+}
+
+describe("extension handlers", () => {
+  it("keeps the replaced system prompt and only adds one environment message", () => {
+    vi.setSystemTime(new Date("2026-12-09T10:00:00Z"));
+    const handlers = loadHandlers();
+    const options = { cwd: "/proj", selectedTools: ["Read"], toolSnippets: { Read: "Read files" } };
+
+    const started = handlers.get("before_agent_start")!({ systemPromptOptions: options }, {});
+    expect(started).toEqual({ systemPrompt: buildSystemPromptText(PROMPT_MD, options) });
+
+    const system = { role: "system", content: "prompt" };
+    const user = { role: "user", content: "hi", timestamp: 1 };
+    const context = handlers.get("context_with_system")!(
+      { messages: [system, user] },
+      {
+        cwd: "/proj",
+      },
+    ) as { messages: any[] };
+
+    expect(context.messages).toHaveLength(3);
+    expect(context.messages[0]).toBe(system);
+    expect(context.messages[1].content).toMatch(
+      /^<environment>\nWorking directory: \/proj\nOS: \S+\nShell: \S+\nDate: \d{4}-\d{2}-\d{2}\n<\/environment>$/,
+    );
+    expect(context.messages[2]).toBe(user);
   });
 });

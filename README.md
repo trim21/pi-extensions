@@ -555,8 +555,9 @@ pi -e ./src/spawn-agent.ts
 完全替换 pi 默认 system prompt 的扩展（`before_agent_start` 钩子接管，SYSTEM.md / `--system-prompt` 内容会被完全覆盖）。
 
 - **静态主体**来自同目录 `prompt.md`（手写行为准则，衍生自 Claude Code 的 system prompt，剥离了 tool 相关说明）
-- **动态部分**（工具列表、工具 guideline、AGENTS.md 上下文、skills、cwd、`--append-system-prompt` 内容）用 `event.systemPromptOptions` 程序化拼装，渲染格式与 pi 默认 `buildSystemPrompt` 保持一致
+- **动态部分**（工具列表、工具 guideline、AGENTS.md 上下文、skills、`--append-system-prompt` 内容）用 `event.systemPromptOptions` 程序化拼装，渲染格式与 pi 默认 `buildSystemPrompt` 保持一致
 - `prompt.md` 中的 `{{tools}}` `{{guidelines}}` `{{project_context}}` `{{skills}}` `{{append}}` 占位符决定每个动态块的位置；占位符被删掉时对应块追加到末尾
+- **环境信息**（工作目录、OS、shell、本地日期）不写进 system prompt，而是每次请求以一条独立的 `<environment>` user 消息紧跟 system prompt 之后注入：prompt 因此保持逐字节静态，日期始终是请求发生时的本地日期
 
 ### 使用
 
