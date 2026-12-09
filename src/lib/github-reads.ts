@@ -139,10 +139,17 @@ function listParams(query: ListQuery): {
   };
 }
 
+/** GitHub 的 per_page 上限；超过会被服务端静默截断，分页判断必须用实际页大小。 */
+const MAX_PER_PAGE = 100;
+
+function pageSize(limit: number): number {
+  return Math.min(limit, MAX_PER_PAGE);
+}
+
 /**
- * 逐页取列表直到凑满 `limit` 条命中项：每页 `per_page` 就是 limit，所以通常一次请求即够；
- * 需要客户端过滤（issues 端点混着 PR）或列表本身更长时才继续翻页，凑满立刻停止，不像
- * `octokit.paginate` 那样把整个列表拉完再在客户端截断。
+ * 逐页取列表直到凑满 `limit` 条命中项：每页请求 `min(limit, 100)` 条，所以通常一次请求
+ * 即够；需要客户端过滤（issues 端点混着 PR）或列表本身更长时才继续翻页，凑满立刻停止，
+ * 不像 `octokit.paginate` 那样把整个列表拉完再在客户端截断。
  *
  * `fetchPage` 必须由调用方在 `api.call` 的回调里构造，401 重试才会覆盖循环里的每个请求。
  */
@@ -163,8 +170,8 @@ async function takePages<T>(
         return taken;
       }
     }
-    // 本页不足 per_page（= limit）说明列表已经取尽，再请求下一页只会拿到空数组
-    if (items.length < limit) {
+    // 本页不足实际页大小说明列表已经取尽，再请求下一页只会拿到空数组
+    if (items.length < pageSize(limit)) {
       return taken;
     }
   }
@@ -239,7 +246,7 @@ export function createGithubReads(api: GithubApi): GithubReads {
       const params = {
         owner,
         repo,
-        per_page: limit,
+        per_page: pageSize(limit),
         ...listParams(query),
         ...octokitRequest(signal),
       };
@@ -263,7 +270,7 @@ export function createGithubReads(api: GithubApi): GithubReads {
       const params = {
         owner,
         repo,
-        per_page: limit,
+        per_page: pageSize(limit),
         ...listParams(query),
         ...octokitRequest(signal),
       };
@@ -293,7 +300,7 @@ export function createGithubReads(api: GithubApi): GithubReads {
 
     async listReleases(owner, repo, limit, signal) {
       const max = limit;
-      const params = { owner, repo, per_page: max, ...octokitRequest(signal) };
+      const params = { owner, repo, per_page: pageSize(max), ...octokitRequest(signal) };
       const releases = await api.call((octokit) =>
         takePages(async (page) => {
           const { data } = await octokit.rest.repos.listReleases({ ...params, page });
@@ -342,7 +349,7 @@ export function createGithubReads(api: GithubApi): GithubReads {
           const params = {
             owner,
             repo,
-            per_page: limit,
+            per_page: pageSize(limit),
             // REST 的 status 同时接受运行状态与结论（success / failure / in_progress …）；
             // octokit 把取值声明成字面量联合，这里按它的类型断言（非法取值由 API 报 422）
             ...(query.status !== undefined && { status: query.status as WorkflowRunStatus }),
