@@ -51,12 +51,17 @@ opencode 风格工具集（小写 `read` / `edit` / `write` / `grep` / `glob` / 
 
 ### Requirement: write 写入文件
 
-创建或覆盖文件；`fileIoReadTracking` 生效时（缺省），覆盖已存在文件 MUST 要求该文件已在本会话读过且读后未变。
+创建或覆盖文件。`fileIoReadTracking` 生效时（缺省），新建文件不要求先读；覆盖已存在文件 MUST 要求该文件已在本会话读过且读后未变。该开关为 `false` 时不做任何已读状态校验，未读过或读后已变动的已存在文件照常覆盖。
 
 #### Scenario: 创建与覆盖
 
 - **WHEN** 写入文件
 - **THEN** 文件不存在则创建（自动建父目录），存在则覆盖；写入受写保护约束（workspace 边界）
+
+#### Scenario: 未读过时拒绝
+
+- **WHEN** `fileIoReadTracking` 生效，且目标文件已存在但本会话从未读过
+- **THEN** 拒绝写入，提示先读，文件不变
 
 #### Scenario: 读后被改动时拒绝
 

@@ -73,9 +73,9 @@ interface Harness {
   readFirst: (filePath: string) => Promise<void>;
 }
 
-function loadTool(): Harness {
+function loadTool(options: { readTracking?: boolean } = {}): Harness {
   const recorder = createToolRecorder<Tool>();
-  createOpencodeFileTools(recorder.pi).register(recorder.bus);
+  createOpencodeFileTools(recorder.pi, options).register(recorder.bus);
   const read = requireTool(recorder, "read");
   return {
     write: requireTool(recorder, "write"),
@@ -118,14 +118,16 @@ describe("opencode write execute", () => {
 
   it("overwrites an existing file", async () => {
     await writeFile(target, "old\n", "utf8");
-    const { write: tool } = loadTool();
+    const { write: tool, readFirst } = loadTool();
+    await readFirst(target);
     await tool.execute("id", { filePath: target, content: "new\n" }, undefined, undefined, ctx);
     expect(await readFile(target, "utf8")).toBe("new\n");
   });
 
   it("preserves an existing BOM when new content has none", async () => {
     await writeFile(target, "\uFEFFold\n", "utf8");
-    const { write: tool } = loadTool();
+    const { write: tool, readFirst } = loadTool();
+    await readFirst(target);
     await tool.execute("id", { filePath: target, content: "new\n" }, undefined, undefined, ctx);
     expect(await readFile(target, "utf8")).toBe("\uFEFFnew\n");
   });
@@ -144,7 +146,8 @@ describe("opencode write execute", () => {
 
   it("keeps the new content BOM when the existing file has no BOM", async () => {
     await writeFile(target, "plain\n", "utf8");
-    const { write: tool } = loadTool();
+    const { write: tool, readFirst } = loadTool();
+    await readFirst(target);
     await tool.execute(
       "id",
       { filePath: target, content: "\uFEFFbom\n" },
@@ -157,7 +160,8 @@ describe("opencode write execute", () => {
 
   it("treats a short existing file as BOM-less and falls back to the new BOM", async () => {
     await writeFile(target, "ab", "utf8");
-    const { write: tool } = loadTool();
+    const { write: tool, readFirst } = loadTool();
+    await readFirst(target);
     await tool.execute(
       "id",
       { filePath: target, content: "\uFEFFlong\n" },
@@ -180,9 +184,18 @@ describe("opencode write execute", () => {
 });
 
 describe("opencode write read-record staleness", () => {
-  it("overwrites a file that was never read", async () => {
+  it("refuses to overwrite a file that was never read", async () => {
     await writeFile(target, "old\n", "utf8");
     const { write } = loadTool();
+    await expect(
+      write.execute("id", { filePath: target, content: "new\n" }, undefined, undefined, ctx),
+    ).rejects.toThrow(/File has not been read yet/);
+    expect(await readFile(target, "utf8")).toBe("old\n");
+  });
+
+  it("overwrites a file that was never read when read tracking is disabled", async () => {
+    await writeFile(target, "old\n", "utf8");
+    const { write } = loadTool({ readTracking: false });
     await write.execute("id", { filePath: target, content: "new\n" }, undefined, undefined, ctx);
     expect(await readFile(target, "utf8")).toBe("new\n");
   });

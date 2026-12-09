@@ -841,10 +841,6 @@ function registerWriteTool(
         async () => {
           signal?.throwIfAborted();
 
-          // write 不要求先读过；但若已有读取记录，磁盘内容必须仍是读取时的样子，
-          // 否则先重新 read（外部改动过的文件不让盲写覆盖）
-          await requireTrackedRead(state, readTracking, absolutePath);
-
           // opencode: desiredBom = source.bom || next.bom —— 保留原文件 BOM，
           // 否则用新内容自带的 BOM。旧内容整读一次，既是 BOM 的来源，也是审批预览
           // 的「变更前内容」。
@@ -854,6 +850,8 @@ function registerWriteTool(
           } catch {
             // 文件不存在：无旧文件
           }
+          await requireTrackedRead(state, readTracking, absolutePath, existing);
+
           const { bom: desiredBom, text: nextText } = resolveBom(existing, content);
           const finalContent = desiredBom + nextText;
 
@@ -918,14 +916,23 @@ async function trackedRead(
   return readTracking ? { reads: await recordRead(state, filePath, snapshot) } : {};
 }
 
-/** 读后未变的写前校验：只在已读记账开启时生效。 */
+/**
+ * 写前校验，只在已读记账开启时生效：覆盖已存在文件要求已读过且读后未变；
+ * 文件已被删除时仍按读后变更处理，要求重新 read。
+ */
 async function requireTrackedRead(
   state: ReadsState,
   readTracking: boolean,
   filePath: string,
+  existing: Buffer | undefined,
 ): Promise<void> {
-  if (readTracking) {
+  if (!readTracking) {
+    return;
+  }
+  if (existing === undefined) {
     await requireUnchangedRead(state, filePath);
+  } else {
+    await requireCurrentRead(state, filePath, existing);
   }
 }
 
