@@ -20,6 +20,7 @@ import {
   mergeChecks,
   type MergedCheck,
   pollPrChecks,
+  waitChecksReport,
 } from "../src/gh/index.js";
 import { addWaitPrChecksTool } from "../src/gh/tools/wait-pr-checks.js";
 import type {
@@ -519,6 +520,25 @@ const poll = (overrides: Partial<ChecksPollResult>): ChecksPollResult => ({
   checks: [],
   elapsedMs: 0,
   ...overrides,
+});
+
+describe("waitChecksReport", () => {
+  it("returns a structured error when the commit has no checks", async () => {
+    const client = fakeClient({});
+    const result = await waitChecksReport({
+      checks: client as unknown as Parameters<typeof waitChecksReport>[0]["checks"],
+      owner: "owner",
+      repo: "repo",
+      headSha: HEAD_OID,
+      failFast: true,
+      signal: new AbortController().signal,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: `No checks reported for commit ${HEAD_OID}.`,
+    });
+  });
 });
 
 describe("checksVerdict", () => {

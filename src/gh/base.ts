@@ -696,6 +696,10 @@ export async function waitChecksReport(options: {
     signal: pollSignal,
   });
 
+  if (poll.checks.length === 0) {
+    return structuredFailure(`No checks reported for commit ${headSha}.`);
+  }
+
   // Actions job 详情只补充失败 job 明细，不影响判定（判定来自 checks bucket，
   // 覆盖 Azure 等外部 CI）。抓取失败只让 failedJobs 为空，不推翻结论。
   let actionJobs: readonly ActionJob[] | undefined;
