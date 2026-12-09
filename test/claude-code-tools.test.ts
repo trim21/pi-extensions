@@ -1679,6 +1679,31 @@ describe("TodoWrite and AskUserQuestion", () => {
     ]);
   });
 
+  it("normalizes whitespace, blank activeForm and extra in_progress entries", async () => {
+    const tools = loadTools();
+    const ctx = context(process.cwd());
+    const result = await call(
+      tools.get("TodoWrite")!,
+      {
+        todos: [
+          {
+            content: " ".repeat(2) + "First" + " ".repeat(2),
+            status: "in_progress",
+            activeForm: " ".repeat(3),
+          },
+          { content: "Second", status: "in_progress", activeForm: "Doing second" },
+          { content: " ".repeat(3), status: "pending", activeForm: "blank" },
+        ],
+      },
+      ctx,
+    );
+
+    expect(result.details.todos).toEqual([
+      { content: "First", status: "in_progress", activeForm: "First" },
+      { content: "Second", status: "in_progress", activeForm: "Doing second" },
+    ]);
+  });
+
   it("re-renders the widget from the last TodoWrite on session_start", async () => {
     const { handlers } = loadToolsWithHandlers();
     const setWidget = vi.fn();
