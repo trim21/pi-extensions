@@ -57,13 +57,7 @@ export interface PromptInputs {
   skills?: SkillLike[];
 }
 
-/**
- * `sections` 在 pi 1.8 的类型里是必填，但没有 sections API 的旧宿主不提供它，
- * 因此按可选处理，缺失时回退成整体替换的 prompt。
- */
-type MutablePromptOptions = Omit<NormalizedBuildSystemPromptOptions, "sections"> & {
-  sections?: Record<string, string>;
-};
+type MutablePromptOptions = NormalizedBuildSystemPromptOptions;
 
 /** 本扩展交给宿主拼装的 prompt 组成 */
 export interface PromptSections {
@@ -315,21 +309,6 @@ export function buildPromptSections(promptMd: string, options: PromptInputs): Pr
 }
 
 /**
- * 没有 sections API 的旧宿主只能用整段 prompt，这里按宿主的顺序拼成完整文本。
- */
-export function buildWholePrompt(promptMd: string, options: PromptInputs): string {
-  const { customPrompt, sections } = buildPromptSections(promptMd, options);
-  const parts = [customPrompt];
-  if (options.appendSystemPrompt) {
-    parts.push(`<addendum>\n${options.appendSystemPrompt}\n</addendum>`);
-  }
-  for (const [name, text] of Object.entries(sections)) {
-    parts.push(`<${name}>\n${text}\n</${name}>`);
-  }
-  return parts.join("\n\n");
-}
-
-/**
  * 从请求消息里删掉 `cwd` section：只改本次发送的消息，不动 transcript。
  * 写 `null` 会让 provider 渲染出「Removed system prompt section」，所以删键。
  */
@@ -416,9 +395,6 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
 
   pi.on("before_agent_start", (event) => {
     const options: MutablePromptOptions = event.systemPromptOptions;
-    if (!options.sections) {
-      return { systemPrompt: buildWholePrompt(staticPrompt, options) };
-    }
     const { customPrompt, sections } = buildPromptSections(staticPrompt, options);
     options.customPrompt = customPrompt;
     Object.assign(options.sections, sections);

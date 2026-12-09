@@ -19,7 +19,6 @@ import { formatAgentListSection } from "../src/spawn-agent.js";
 import systemPromptExtension, {
   buildPrompt,
   buildPromptSections,
-  buildWholePrompt,
   formatContextSection,
   formatEnvironment,
   formatGuidelines,
@@ -365,27 +364,6 @@ describe("buildPromptSections", () => {
   });
 });
 
-describe("buildWholePrompt", () => {
-  it("renders a complete prompt for hosts without the sections API", () => {
-    const out = buildWholePrompt(PROMPT_MD, {
-      cwd: "/worktrees/proj",
-      selectedTools: ["Read"],
-      toolSnippets: { Read: "Read files" },
-      contextFiles: [{ path: "/worktrees/proj/AGENTS.md", content: "rules" }],
-      skills: [
-        { name: "review", description: "Review a PR", filePath: "/worktrees/proj/s/SKILL.md" },
-      ],
-      appendSystemPrompt: "extra",
-    });
-
-    expect(out).toContain("- Read: Read files");
-    expect(out).toContain("<addendum>\nextra\n</addendum>");
-    expect(out).toContain("<project_context>\nProject-specific instructions");
-    expect(out).toContain("<skills>\nThe following skills");
-    expect(out).not.toContain("{{");
-  });
-});
-
 function requestMessages(): RequestMessages {
   return [
     {
@@ -518,20 +496,6 @@ describe("systemPromptExtension", () => {
     expect(Object.keys(sections)).toEqual(["project_context", "skills"]);
     expect(sections.project_context).toContain('<project_instructions path="./AGENTS.md">');
     expect(sections.skills).toContain("<location>./.agents/skills/review/SKILL.md</location>");
-  });
-
-  it("falls back to a forced prompt when the host has no sections API", () => {
-    const { handlers, pi } = createFakePi();
-    systemPromptExtension(pi);
-    const options = promptOptions({ sections: undefined });
-    const result = handlers.get("before_agent_start")?.({
-      systemPromptOptions: options,
-      systemPrompt: "",
-    }) as { systemPrompt?: string } | undefined;
-
-    expect(result?.systemPrompt).toContain("You are an expert coding assistant");
-    expect(result?.systemPrompt).toContain("<project_context>");
-    expect(result?.systemPrompt).toContain("<skills>");
   });
 
   it("keeps a section added by a later extension and strips cwd from the request", () => {
