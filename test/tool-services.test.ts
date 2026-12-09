@@ -29,6 +29,7 @@ function createFakePi(): {
 } {
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
   const pi = {
+    appendEntry: vi.fn(),
     events: { on: () => unsubscribe, emit: () => {} },
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);

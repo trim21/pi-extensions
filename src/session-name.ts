@@ -284,6 +284,10 @@ export async function nameSession(
     ctx.notify?.("未读取到 sessionName 配置，未自动命名", "warning");
     return;
   }
+  if (!config.model) {
+    ctx.notify?.("未配置命名模型，未自动命名", "warning");
+    return;
+  }
   const name = await generateSessionName(text, config, {
     registry: ctx.registry,
     signal: ctx.signal,

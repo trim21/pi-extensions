@@ -51,6 +51,7 @@ function loadStandaloneEntry(factory: (pi: never) => void): {
     on(event: string, handler: (...args: any[]) => unknown) {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
+    appendEntry: vi.fn(),
     events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never);
@@ -94,6 +95,7 @@ function loadToolsWithHandlers(): {
       list.push(handler);
       handlers.set(event, list);
     },
+    appendEntry: vi.fn(),
     events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never);
@@ -117,6 +119,7 @@ function loadFileToolsWithConfig(globalConfigPath: string): {
       on(event: string, handler: (...args: any[]) => unknown) {
         handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       },
+      appendEntry: vi.fn(),
       events: { emit: vi.fn(), on: vi.fn() },
       exec: vi.fn(),
     } as never,
@@ -135,6 +138,7 @@ function loadFileToolsWithoutReadTracking(): Map<string, RegisteredTool> {
     registerFlag: vi.fn(),
     registerCommand: vi.fn(),
     on: vi.fn(),
+    appendEntry: vi.fn(),
     events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never;
@@ -193,6 +197,7 @@ function loadBashTool(runtime: BwrapRuntime): RegisteredTool {
     registerFlag: vi.fn(),
     registerCommand: vi.fn(),
     on: vi.fn(),
+    appendEntry: vi.fn(),
     events: { emit: vi.fn(), on: vi.fn() },
     exec: vi.fn(),
   } as never;
@@ -1360,6 +1365,7 @@ describe("Glob and Grep", () => {
       on(event: string, handler: (...args: any[]) => unknown) {
         handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       },
+      appendEntry: vi.fn(),
       events: { emit: vi.fn(), on: vi.fn() },
       exec,
     } as never);

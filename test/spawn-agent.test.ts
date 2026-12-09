@@ -334,6 +334,11 @@ describe("子代理工具单元选择", () => {
     expect(toolsetsForToolNames(["find", "ls"])).toBeUndefined();
   });
 
+  it("rejects tools from both naming styles", () => {
+    expect(() => toolsetsForToolNames(["read", "Bash"])).toThrow(/mix claude-code/);
+    expect(() => toolsetsForToolNames(["read", "Bash"])).toThrow(/Use one naming style/);
+  });
+
   it("只挑选被声明工具覆盖到的单元", () => {
     const units = unitsForToolNames("claude-code", ["Read", "Bash"]);
     const provided = units.flatMap((unit) => [...unit.tools]);
@@ -388,6 +393,7 @@ describe("子代理工具单元选择", () => {
         registerCommand: vi.fn(),
         getActiveTools: () => [],
         setActiveTools: vi.fn(),
+        appendEntry: vi.fn(),
         events: { emit: vi.fn(), on: vi.fn() },
         exec: vi.fn(),
         on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
@@ -442,6 +448,7 @@ describe("子代理工具单元选择", () => {
         registerCommand: vi.fn(),
         getActiveTools: () => [],
         setActiveTools: vi.fn(),
+        appendEntry: vi.fn(),
         events: { emit: vi.fn(), on: vi.fn() },
         exec: vi.fn(),
         on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {

@@ -347,8 +347,7 @@ export async function createSubagentSession(
     agentDir: getAgentDir(),
     settingsManager,
     noExtensions: true,
-    // 工具工厂先注册 bwrap 的 session_start（它广播沙箱通告），环境注入的
-    // session_start 必须排在后面才能拿到同一会话的沙箱行。
+    // 环境注入从当前分支读取 bwrap 写入的沙箱通告，不依赖工厂顺序。
     extensionFactories: [
       requestHeaders,
       subagentToolsExtension(agent, tools),

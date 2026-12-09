@@ -31,7 +31,11 @@ import {
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { parseSandboxNotice, SANDBOX_NOTICE_CHANNEL } from "../lib/sandbox-notice.js";
+import {
+  parseSandboxNotice,
+  SANDBOX_NOTICE_CHANNEL,
+  SANDBOX_NOTICE_ENTRY,
+} from "../lib/sandbox-notice.js";
 
 // ── types ────────────────────────────────────────────────────────────────────
 
@@ -57,13 +61,7 @@ export interface PromptInputs {
   skills?: SkillLike[];
 }
 
-/**
- * `sections` 在 pi 1.8 的类型里是必填，但没有 sections API 的旧宿主不提供它，
- * 因此按可选处理，缺失时回退成整体替换的 prompt。
- */
-type MutablePromptOptions = Omit<NormalizedBuildSystemPromptOptions, "sections"> & {
-  sections?: Record<string, string>;
-};
+type MutablePromptOptions = NormalizedBuildSystemPromptOptions;
 
 /** 本扩展交给宿主拼装的 prompt 组成 */
 export interface PromptSections {
@@ -91,6 +89,21 @@ function findRecordedEnvironment(branch: readonly SessionEntry[]): string | unde
       Value.Check(environmentRecordSchema, entry.data)
     ) {
       return entry.data.text;
+    }
+  }
+  return undefined;
+}
+
+/** 当前分支上最后一条沙箱通告；bwrap 在 session_start 写入，不依赖扩展加载顺序。 */
+function findRecordedSandboxNotice(branch: readonly SessionEntry[]): readonly string[] | undefined {
+  for (let index = branch.length - 1; index >= 0; index -= 1) {
+    const entry = branch[index];
+    if (entry.type !== "custom" || entry.customType !== SANDBOX_NOTICE_ENTRY) {
+      continue;
+    }
+    const notice = parseSandboxNotice(entry.data);
+    if (notice) {
+      return notice.lines;
     }
   }
   return undefined;
@@ -315,21 +328,6 @@ export function buildPromptSections(promptMd: string, options: PromptInputs): Pr
 }
 
 /**
- * 没有 sections API 的旧宿主只能用整段 prompt，这里按宿主的顺序拼成完整文本。
- */
-export function buildWholePrompt(promptMd: string, options: PromptInputs): string {
-  const { customPrompt, sections } = buildPromptSections(promptMd, options);
-  const parts = [customPrompt];
-  if (options.appendSystemPrompt) {
-    parts.push(`<addendum>\n${options.appendSystemPrompt}\n</addendum>`);
-  }
-  for (const [name, text] of Object.entries(sections)) {
-    parts.push(`<${name}>\n${text}\n</${name}>`);
-  }
-  return parts.join("\n\n");
-}
-
-/**
  * 从请求消息里删掉 `cwd` section：只改本次发送的消息，不动 transcript。
  * 写 `null` 会让 provider 渲染出「Removed system prompt section」，所以删键。
  */
@@ -370,28 +368,41 @@ export function registerEnvironmentMessage(pi: ExtensionAPI): void {
   // 沙箱状态由 bwrap 入口在 session_start 广播；env 只汇报会话开始那一刻的
   // 快照，之后的模式切换通过命令结果里的 hint 与切换消息告知模型。
   let sandboxLines: readonly string[] = [];
+  let sandboxNoticeSeen = false;
   pi.events.on(SANDBOX_NOTICE_CHANNEL, (data) => {
     const notice = parseSandboxNotice(data);
-    if (notice) {
-      sandboxLines = notice.lines;
+    if (!notice) {
+      return;
     }
+    sandboxLines = notice.lines;
+    sandboxNoticeSeen = true;
   });
-  // 环境消息在会话开始时定稿并写成 custom entry：会话内不再变化，resume / fork
-  // 时复用记录，保证整段对话里环境消息逐字节不变；跨天或切模式后由其它渠道
-  // 提醒模型。
+  // 环境消息在会话开始时定稿并写成 custom entry；若 system-prompt 的
+  // session_start 先于 bwrap 执行（尚未看到沙箱通告），则推迟到首次请求，
+  // 从当前分支读取 bwrap 写入的通告后再定稿。定稿后会话内不再变化，
+  // resume / fork 时复用记录，保证整段对话里环境消息逐字节不变。
   let environmentText: string | undefined;
+  let sessionCwd: string | undefined;
+  let sessionDate: Date | undefined;
   function snapshotEnvironment(cwd: string): string {
     return formatEnvironment({
       cwd,
       platform: process.platform,
       shell: (shellName ??= basename(getShellConfig().shell)),
-      date: formatLocalDate(new Date()),
+      date: formatLocalDate(sessionDate ?? new Date()),
       sandbox: sandboxLines,
     });
   }
   pi.on("session_start", (_event, ctx) => {
+    sessionCwd = ctx.cwd;
+    sessionDate = new Date();
     environmentText = findRecordedEnvironment(ctx.sessionManager.getBranch());
-    if (environmentText !== undefined) {
+    const recordedSandbox = findRecordedSandboxNotice(ctx.sessionManager.getBranch());
+    if (recordedSandbox !== undefined) {
+      sandboxLines = recordedSandbox;
+      sandboxNoticeSeen = true;
+    }
+    if (environmentText !== undefined || !sandboxNoticeSeen) {
       return;
     }
     environmentText = snapshotEnvironment(ctx.cwd);
@@ -401,7 +412,14 @@ export function registerEnvironmentMessage(pi: ExtensionAPI): void {
   // 环境消息只用于本次请求：pi 每轮 clone 消息列表再交给 handler，消息本身不落
   // 进聊天气泡；先去掉宿主无条件添加的 cwd section，再插入定稿的环境消息。
   pi.on("context_with_system", (event, ctx) => {
-    environmentText ??= snapshotEnvironment(ctx.cwd);
+    if (environmentText === undefined) {
+      const recordedSandbox = findRecordedSandboxNotice(ctx.sessionManager.getBranch());
+      if (recordedSandbox !== undefined) {
+        sandboxLines = recordedSandbox;
+      }
+      environmentText = snapshotEnvironment(sessionCwd ?? ctx.cwd);
+      pi.appendEntry<EnvironmentRecord>(ENVIRONMENT_ENTRY, { text: environmentText });
+    }
     return {
       messages: insertEnvironmentMessage(stripCwdSection(event.messages), environmentText),
     };
@@ -416,9 +434,6 @@ export default function systemPromptExtension(pi: ExtensionAPI) {
 
   pi.on("before_agent_start", (event) => {
     const options: MutablePromptOptions = event.systemPromptOptions;
-    if (!options.sections) {
-      return { systemPrompt: buildWholePrompt(staticPrompt, options) };
-    }
     const { customPrompt, sections } = buildPromptSections(staticPrompt, options);
     options.customPrompt = customPrompt;
     Object.assign(options.sections, sections);

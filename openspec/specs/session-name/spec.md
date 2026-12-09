@@ -31,7 +31,7 @@
 
 #### Scenario: 未配置或失败
 
-- **WHEN** 未配置 `sessionName`、provider 不可解析或模型调用失败
+- **WHEN** 未配置 `sessionName`、未配置 `model`、provider 不可解析或模型调用失败
 - **THEN** 不设置名字，仅以 warning 通知
 
 ### Requirement: 不覆盖已有名字

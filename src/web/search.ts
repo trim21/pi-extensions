@@ -49,7 +49,7 @@ export interface SearchResult {
 /** `web_search` 的参数：schema 是唯一来源，`numResults` 已按 schema 的 `default` 补齐。 */
 const searchParameters = z.object({
   query: z.string().describe("Search query (mutually exclusive with queries)").optional(),
-  queries: z.array(z.string()).describe("Multiple queries searched in sequence").optional(),
+  queries: z.array(z.string()).describe("Multiple queries searched in parallel").optional(),
   numResults: z.coerce.number().int().min(1).max(50).describe("Results per query").default(5),
   recencyFilter: z.string().describe("Filter by recency: day, week, month, year").optional(),
   domainFilter: z

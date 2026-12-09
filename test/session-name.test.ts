@@ -372,6 +372,27 @@ describe("extension behavior", () => {
     }
   });
 
+  it("notifies a warning when sessionName has no model", async () => {
+    const { sessionNameExtension, tempHome } = await loadExtensionWithHome({
+      "settings.json": JSON.stringify({ sessionName: { provider: "x" } }),
+    });
+    try {
+      const notify = vi.fn();
+      const { pi, handlers, setSessionName } = createPi();
+      sessionNameExtension(pi as never);
+      handlers.before_agent_start?.(
+        { messageType: "user", prompt: "帮我修复登录页面的 bug" } as never,
+        ctx({ hasUI: true, ui: { notify } }) as never,
+      );
+      await delay();
+      expect(setSessionName).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledWith(expect.stringContaining("命名模型"), "warning");
+    } finally {
+      vi.resetModules();
+      rmSync(tempHome, { recursive: true, force: true });
+    }
+  });
+
   it("does not notify a warning when sessionName is configured", async () => {
     const { sessionNameExtension, tempHome } = await loadExtensionWithHome({
       "settings.json": JSON.stringify({ sessionName: { model: "m" } }),
