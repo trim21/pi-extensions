@@ -1025,6 +1025,12 @@ export function createLspService(
     if (state.closing || state.disabled) {
       return [];
     }
+    // 注入空 adapter 列表即 no-op service（LSP manager 未创建 service 时的兜底）：
+    // 不读配置、不校验。否则本地 lsp.json 的 enabled 会以空服务器集合校验失败，
+    // 把 read / edit / write 一起拖垮。
+    if (adapters?.length === 0) {
+      return [];
+    }
     if (!containsPath(file, cwd)) {
       return [];
     }
