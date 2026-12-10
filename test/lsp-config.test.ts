@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LspServerAdapter } from "../src/lib/lsp/adapter.js";
 import { clientDefaults } from "../src/lib/lsp/client.js";
+import { EMPTY_DIAGNOSTIC_REPORT } from "../src/lib/lsp/diagnostic.js";
 import { gitignoredDirectories } from "../src/lib/lsp/gitignore.js";
 import {
   createLspManager,
@@ -537,6 +538,23 @@ describe("lsp config validation", () => {
       },
     );
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("nope"), "error");
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("no-op service 不读本地配置：LSP 未加载时文件诊断不抛错", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lsp-config-"));
+    await mkdir(join(dir, ".pi"), { recursive: true });
+    await writeFile(
+      join(dir, ".pi", "lsp.json"),
+      JSON.stringify({ enabled: ["clice", "pyright", "ruff"] }),
+    );
+    const file = join(dir, "a.py");
+    await writeFile(file, "x = 1\n");
+    const service = createLspService([], join(dir, "no-global.json"));
+    await expect(service.lspDiagnosticsForFile(file, dir)).resolves.toEqual(
+      EMPTY_DIAGNOSTIC_REPORT,
+    );
+    await service.shutdownAll();
     await rm(dir, { recursive: true, force: true });
   });
 
