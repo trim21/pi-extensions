@@ -1,11 +1,8 @@
----
-name: lsp-config
-description: Use when 编写、检查或排查 LSP 语言服务器配置 —— 项目本地 .pi/lsp.json 或全局 ~/.pi/agent/lsp.json：配置 typescript-language-server / pyright / ruff / gopls / clangd 等服务器的 bin、include、rootMarkers、workingDir、initializationOptions、initializationOptionsCommand、tsserver.path、watch 与诊断超时；或排查服务器起不来（binary not found / provides no tsserver.js）、typescript alias 依赖下 tsserver 找不到、诊断一直为空、monorepo 子项目 root 不对等问题。
----
-
 # 配置 LSP 服务器（.pi/lsp.json）
 
 本扩展的 LSP 层由配置驱动：**没有内置默认服务器**，一切服务器都在 lsp.json 里定义。配置解析在 `src/lib/lsp/lsp.ts`（`lspConfigSchema` / `watchConfigSchema` / 合并与校验）与 `src/lib/lsp/server-config.ts`（`serverConfigSchema`），schema 即权威文档；改代码先看这两处。
+
+这份文档通过 `/lsp-config` 按需注入上下文，未执行该命令时不会占用会话上下文。
 
 ## 两个配置文件与合并语义
 
@@ -55,8 +52,18 @@ diagnosticsFullWaitTimeoutMs / diagnosticsRequestTimeoutMs / initializeTimeoutMs
 | `languageIdByExtension`                  | 扩展名（含点）→ languageId；缺省回退内置映射（见 `src/lib/lsp/language.ts`，覆盖主流语言）                                                                                                                                                                                                                                                                                                                                                                      |
 | `startupTimeoutMs` / `diagnosticsWaitMs` | 覆盖该服务器的初始化握手 / 写文件后诊断等待（缺省用全局配置与 client 默认）                                                                                                                                                                                                                                                                                                                                                                                     |
 | `initializationOptions`                  | 透传给 initialize 请求；字符串值支持 `${VAR}` / `${VAR:-default}`（读 process env，**不支持 `{root}`/`{cwd}` 模板**）                                                                                                                                                                                                                                                                                                                                           |
-| `initializationOptionsCommand`           | 启动时执行命令计算 `initializationOptions`（argv 直接执行、不经 shell，每项支持 `{root}`/`{cwd}` 模板与 `${VAR}` 插值）：命令以服务器 root 为 cwd、环境含解析后的 `env`（可读 `env` 的 `{sh}` 结果）；stdout 必须是 JSON 对象，与静态 `initializationOptions` **深合并（命令优先）**，失败（非零退出 / 空输出 / 非 JSON 对象）即启动失败                                                                                                                        |
+| `initializationOptionsCommand`           | 启动时执行命令计算 `initializationOptions`（argv 直接执行、不经 shell，每项支持 `{root}`/`{cwd}` 模板与 `${VAR}` 插值）：命令以服务器 root 为 cwd、环境含解析后的 `env`（可读 `env` 的 `{sh}` 结果）与 `PI_SESSION_ID`；stdout 必须是 JSON 对象，与静态 `initializationOptions` **深合并（命令优先）**，失败（非零退出 / 空输出 / 非 JSON 对象）即启动失败                                                                                                      |
 | `settings`                               | `workspace/didChangeConfiguration` 与 `workspace/configuration` 请求的负载；缺省回退 `initializationOptions`                                                                                                                                                                                                                                                                                                                                                    |
+
+### initializationOptionsCommand 插件契约
+
+`initializationOptionsCommand` 是启动时执行的小脚本（如随包提供的 `typescript-options.mjs`），用来现算服务器初始化参数。约定：
+
+- argv 直接执行、不经 shell；每项支持 `{root}` / `{cwd}` 模板与 `${VAR}` / `${VAR:-default}` 插值。
+- cwd 为该服务器的项目根；环境为 process env 叠加已解析的 `env`，并额外提供 `PI_SESSION_ID`（当前 pi 会话 id，与 pi Bash 工具导出的变量同名）。
+- `PI_SESSION_ID` 只注入该命令：`setup`、`env` 的 `{sh}` 与语言服务器进程都读不到系统注入的值。静态 `initializationOptions` 的 `${PI_SESSION_ID}` 插值同样可用。
+- stdout 必须是 JSON 对象，与静态 `initializationOptions` 深合并（命令输出优先、嵌套纯对象递归）；空输出、非零退出、非 JSON 对象都会让该服务器启动失败并报错。
+- 需要按会话区分缓存或进程外状态时，直接在脚本里读 `process.env.PI_SESSION_ID`。
 
 ## 子目录项目：rootMarkers
 

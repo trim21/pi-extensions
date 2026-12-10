@@ -72,7 +72,7 @@ describe("createToolServices 的 LSP 启用回调", () => {
   function ctx(): unknown {
     return {
       cwd: dir,
-      sessionManager: { getBranch: () => [] },
+      sessionManager: { getBranch: () => [], getSessionId: () => "tool-services-session" },
       ui: {
         notify: vi.fn(),
         setStatus: vi.fn(),

@@ -24,6 +24,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join, normalize, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   type ExtensionAPI,
@@ -130,6 +131,8 @@ const RETRY_COOLDOWN_MS = 60_000;
 const NOTIFY_INTERVAL_MS = 5 * 60_000;
 /** .gitignore 变更后重建监听的去抖窗口（ms）。 */
 const WATCHER_REBUILD_DEBOUNCE_MS = 500;
+/** `/lsp-config` 按需注入的配置文档；import.meta.url 保证打包 / 链接后仍可解析。 */
+const LSP_CONFIG_DOC_PATH = fileURLToPath(new URL("lsp-config.md", import.meta.url));
 
 /** 生效的工作区监听配置（缺省值已应用）。 */
 interface EffectiveWatchConfig {
@@ -391,6 +394,8 @@ interface LspState {
   disabled: boolean;
   /** root+serverID → 服务器状态，用于 footer status 显示。 */
   servers: Map<string, { serverID: string; root: string; state: "running" | "broken" }>;
+  /** 当前会话标识；交给 initializationOptionsCommand 的 PI_SESSION_ID。 */
+  sessionId?: string;
   /** 当前会话工作目录；变化时重算监听范围。 */
   cwd: string | undefined;
   /** client → adapter 扩展名集合，fan-out 时按扩展名过滤。 */
@@ -566,6 +571,8 @@ export interface LspServiceStartupOptions {
   initialConfig?: ResolvedLspConfig;
   /** initialConfig 对应的 cwd。 */
   initialCwd?: string;
+  /** 当前会话标识；仅传给 initializationOptionsCommand。 */
+  sessionId?: string;
 }
 
 export function createLspService(
@@ -589,6 +596,7 @@ export function createLspService(
     closing: false,
     disabled: false,
     servers: new Map(),
+    sessionId: startupOptions?.sessionId,
     cwd: undefined,
     clientExtensions: new Map(),
     config: startupOptions?.initialConfig,
@@ -948,7 +956,7 @@ export function createLspService(
     }
     const task = (async () => {
       try {
-        const handle = await adapter.spawn(root, cwd);
+        const handle = await adapter.spawn(root, cwd, state.sessionId);
         if (!handle) {
           reportStartupFailure(key, adapter.id, root, "binary not found", notify);
           return;
@@ -1498,6 +1506,7 @@ export function createLspManager(
         // session_start 已读盘的配置直接注入缓存，首个工具调用无需重复读盘
         initialConfig: config,
         initialCwd: ctx.cwd,
+        sessionId: ctx.sessionManager.getSessionId(),
       });
       // footer status 显示当前所有 LSP server 状态（无 UI 时不显示）
       next.attachStatus((text) => {
@@ -1529,6 +1538,24 @@ export function createLspManager(
   // spawn（首次工具调用），start/end 时保证 footer 反映当前实际状态。
   pi.on("agent_start", () => service?.refreshStatus());
   pi.on("agent_end", () => service?.refreshStatus());
+
+  pi.registerCommand("lsp-config", {
+    description: "Load the LSP configuration guide into context on demand",
+    handler: async (_args, ctx) => {
+      try {
+        const content = await readFile(LSP_CONFIG_DOC_PATH, "utf8");
+        pi.sendMessage(
+          { customType: "lsp-config", content, display: true },
+          { triggerTurn: false },
+        );
+      } catch (error) {
+        ctx.ui.notify(
+          `Failed to load LSP configuration documentation: ${error instanceof Error ? error.message : String(error)}`,
+          "error",
+        );
+      }
+    },
+  });
 
   pi.registerCommand("lsp-stop", {
     description: "Stop all LSP servers and disable LSP until /lsp-start or /lsp-reload",

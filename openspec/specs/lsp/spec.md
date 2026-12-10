@@ -85,7 +85,7 @@ LSP 服务器 SHALL 全部由 JSON 配置声明，项目配置优先于全局，
 #### Scenario: 初始化参数由命令生成
 
 - **WHEN** 配置了 `initializationOptionsCommand`
-- **THEN** 启动前执行该命令：argv 直接执行（不经 shell），参数项支持 `{root}` / `{cwd}` 模板与 `${VAR}` 插值，cwd 为该服务器的项目根，环境为 process env 叠加已解析的 `env`
+- **THEN** 启动前执行该命令：argv 直接执行（不经 shell），参数项支持 `{root}` / `{cwd}` 模板与 `${VAR}` 插值，cwd 为该服务器的项目根，环境为 process env 叠加已解析的 `env` 与当前会话的 `PI_SESSION_ID`
 - **WHEN** 命令成功退出且 stdout 是 JSON 对象
 - **THEN** 该对象与静态 `initializationOptions` 深合并（命令输出优先，嵌套对象逐层递归）作为 initialize 请求的 `initializationOptions`
 - **WHEN** 命令非零退出、输出为空、或 stdout 不是 JSON 对象
@@ -400,12 +400,66 @@ LSP 配置 SHALL 在 `session_start` 时加载并校验（pi await 该事件）�
 - **WHEN** LSP disabled 时调用 /lsp-stop、/lsp-start 或 /lsp-reload
 - **THEN** 命令给出"LSP 未配置"类的友好提示，不报错不 spawn 进程
 
+### Requirement: initializationOptions 命令可读取会话标识
+
+执行 `initializationOptionsCommand` 时，系统 SHALL 在进程环境中提供当前 pi 会话的标识变量 `PI_SESSION_ID`。该变量 MUST 只影响 `initializationOptionsCommand` 的环境与静态 `initializationOptions` 的环境变量插值，MUST NOT 注入 `setup`、`env` 的 `sh` 命令或语言服务器进程。未配置 `initializationOptionsCommand` 时启动行为不变。
+
+#### Scenario: 命令环境携带 session id
+
+- **WHEN** 服务器配置了 `initializationOptionsCommand` 并即将启动一个实例
+- **THEN** 该命令的环境为 process env 叠加已解析的 `env`，并额外包含 `PI_SESSION_ID`，值为当前 pi 会话的 session id
+- **WHEN** 命令读取 `process.env.PI_SESSION_ID`
+- **THEN** 得到当前会话的 session id
+
+#### Scenario: 静态初始化参数可引用 session id
+
+- **WHEN** 静态 `initializationOptions` 的字符串值包含 `${PI_SESSION_ID}`
+- **THEN** 插值结果为当前会话的 session id
+
+#### Scenario: 其他子进程不受影响
+
+- **WHEN** 服务器配置了 `setup` 或 `env` 的 `{sh}` 命令
+- **THEN** 这些命令的环境中不包含系统注入的 `PI_SESSION_ID`
+- **WHEN** 语言服务器进程启动
+- **THEN** 其环境中不包含系统注入的 `PI_SESSION_ID`
+
+#### Scenario: 会话替换后使用新标识
+
+- **WHEN** 会话被替换（resume / new / fork / reload）并重新创建 LSP service
+- **THEN** 之后由该 service 启动的 `initializationOptionsCommand` 携带新会话的 session id
+
+### Requirement: LSP 配置文档按需注入
+
+系统 SHALL 提供 `/lsp-config` 扩展命令；命令可随时调用（包括未启用任何 LSP 服务器时），把完整的 LSP 配置文档作为自定义消息注入模型上下文并显示给用户，且 MUST NOT 触发新的 agent 回合。该文档 MUST NOT 注册为 skill，因此会话启动时默认不进入模型上下文。
+
+#### Scenario: 命令注入完整文档
+
+- **WHEN** 用户执行 `/lsp-config`
+- **THEN** 完整的 LSP 配置文档以可见的自定义消息进入模型上下文
+- **THEN** 不因该命令自动开始新的 agent 回合
+
+#### Scenario: 默认不占用上下文
+
+- **WHEN** 用户启动会话且未执行 `/lsp-config`
+- **THEN** LSP 配置文档不出现在模型上下文中
+
+#### Scenario: 未配置 LSP 时仍可查阅
+
+- **WHEN** 当前会话没有启用任何 LSP 服务器
+- **THEN** `/lsp-config` 仍可执行并注入同一份完整文档
+
+#### Scenario: 文档覆盖插件契约
+
+- **WHEN** 文档描述 `initializationOptionsCommand`
+- **THEN** 说明其 cwd、环境（含 `PI_SESSION_ID`）、argv 插值、stdout JSON 契约与失败行为
+
 ## Implementation
 
 实现位于 `src/lib/lsp/`：read / edit / write 工具读取或写入文件后经 LSP 客户端请求诊断并报告 ERROR / WARN 诊断。
 
 - **配置解析**（`server-config.ts`）：`~/.pi/agent/lsp.json`（全局）与 `.pi/lsp.json`（项目）合并——顶层字段本地覆盖全局，`servers` 按 id 合并（同名整体覆盖、新 id 新增、全局其余保留）；无内置默认服务器，服务器全部来自配置，禁用某服务器用顶层 `disabled: [id]`。顶层字段还包括 `version`、`watch`（`enabled` 缺省 true、`debounceMs` 缺省 300、`maxBatch` 缺省 500、`ignore` glob 与内置忽略取并集、`useGitignore` 缺省 true、`pollingFallback` 缺省 true、`pollingIntervalMs` 缺省 5000）以及诊断批处理的 `diagnosticsDebounceMs` / `diagnosticsDocumentWaitTimeoutMs` / `diagnosticsSilentWaitTimeoutMs` / `diagnosticsFullWaitTimeoutMs` / `diagnosticsRequestTimeoutMs`；per-server 还支持 `args`、`languageIdByExtension`、`setup`。
-- **服务器启动**（`adapter.ts` / `server-config.ts`）：按 `include` glob 匹配启用（`!` 否定排除）；root 由 `serverRoot` 解析——配置 `rootMarkers` 时从调用 cwd 沿文件路径向下找第一个含标记的目录（cwd 自身命中即 cwd，未命中回退 cwd），否则即 `workingDir`（相对调用 cwd 解析）或调用 cwd；两者互斥，同时配置在 `resolveConfig` 报错。同一服务器可为不同 root 各启动一个实例。`bin` 按绝对路径 / 相对调用 cwd / 名字（先项目内 `node_modules/.bin`、`.venv/bin`、`venv/bin`，再 PATH）解析，`env` 的 `{root}` / `{cwd}` 模板按该文件的 root 生效。`env` 的 `{sh}`（cwd 为调用 cwd）与 `initializationOptionsCommand`（cwd 为该项目根、环境含已解析的 `env`）都在 spawn 前执行，后者 stdout 的 JSON 对象与静态 `initializationOptions` 深合并（命令输出优先）。
+- **服务器启动**（`adapter.ts` / `server-config.ts`）：按 `include` glob 匹配启用（`!` 否定排除）；root 由 `serverRoot` 解析——配置 `rootMarkers` 时从调用 cwd 沿文件路径向下找第一个含标记的目录（cwd 自身命中即 cwd，未命中回退 cwd），否则即 `workingDir`（相对调用 cwd 解析）或调用 cwd；两者互斥，同时配置在 `resolveConfig` 报错。同一服务器可为不同 root 各启动一个实例。`bin` 按绝对路径 / 相对调用 cwd / 名字（先项目内 `node_modules/.bin`、`.venv/bin`、`venv/bin`，再 PATH）解析，`env` 的 `{root}` / `{cwd}` 模板按该文件的 root 生效。`env` 的 `{sh}`（cwd 为调用 cwd）与 `initializationOptionsCommand`（cwd 为该项目根、环境含已解析的 `env` 与当前会话的 `PI_SESSION_ID`）都在 spawn 前执行，后者 stdout 的 JSON 对象与静态 `initializationOptions` 深合并（命令输出优先）。
+- **配置文档**（`lsp-config.md` / `lsp.ts`）：文档不再注册为 skill，由 `/lsp-config` 命令按需读取并以自定义消息注入上下文（`triggerTurn: false`，不触发回合）；未启用 LSP 时同样可用。
 - **协议**：`initializationOptions` 进 initialize 请求，`settings` 进 didChangeConfiguration / workspace/configuration；languageId 按扩展名映射（缺省内置映射表）。
 - **超时**：per-server `startupTimeoutMs` / `diagnosticsWaitMs` 覆盖全局与默认值；`diagnosticsWaitMs` 只覆盖文档等待上限，上一份 push 为空的文档另有 `diagnosticsSilentWaitTimeoutMs`（全局缺省 1500ms）的安静期，实际等待取两者较小值。
 - **文件监听**（`watcher.ts` / `lsp.ts` / `gitignore.ts`）：`@parcel/watcher` 递归监听**活跃 client 的项目根**（root 去重、不越 cwd，无活跃 client 不监听；内核层 ignore 使被忽略目录不建 watch，内置清单为 `node_modules`、`.git`、`dist`、`build`、`.venv`、`venv`、`target`、`coverage` 与常见缓存目录 `__pycache__`、`.mypy_cache`、`.pytest_cache`、`.ruff_cache`、`.cache`、`.next`、`.turbo`、`.gradle`、`.tox`、`.nox`、`.idea`；`out` / `bin` / `obj` 可能承载源码，不默认排除）；`watch.useGitignore` 开启（缺省）时用 `git ls-files --others --ignored --exclude-standard --directory` 把整体被忽略目录以绝对路径加入内核层 ignore（只取目录、3s 超时，非 git 或失败退回内置忽略），`.gitignore` 变更后重建该 root 的监听器；目录创建 / 整树移入后递归补扫该目录并补投已存在文件，移入子树含嵌套目录时补挂递归子订阅（父/子订阅允许重复投递）；尾部去抖 + 最长 flush 批量回调；事件按各 client 的 root 前缀 / 注册 pattern / 扩展名过滤后以 `workspace/didChangeWatchedFiles` 投递（created=1 / changed=2 / deleted=3）；监听器因资源耗尽（ENOSPC / EMFILE）失败时，`watch.pollingFallback` 开启（缺省）则改用 `getEventsSince` + `writeSnapshot` 快照轮询（间隔 `pollingIntervalMs`，快照放在系统临时目录、stop 时删除，轮询失败回落到停用），否则停用该 root 直到 `/lsp-reload`；降级与失败均一次性提示，不影响诊断链路。

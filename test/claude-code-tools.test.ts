@@ -153,7 +153,7 @@ function sessionStartCtx(ctx: Record<string, unknown>): Record<string, unknown> 
   return {
     cwd: process.cwd(),
     hasUI: true,
-    sessionManager: { getBranch: () => [] },
+    sessionManager: { getBranch: () => [], getSessionId: () => "test-session" },
     ...ctx,
     // ui 浅合并默认值：bwrap / lsp 的装配 handler 依赖 setStatus 与 theme.fg
     ui: {
@@ -264,7 +264,7 @@ describe("Claude Code tool registration", () => {
         setStatus: vi.fn(),
         theme: { fg: (_k: string, text: string) => text },
       },
-      sessionManager: { getBranch: () => [] },
+      sessionManager: { getBranch: () => [], getSessionId: () => "test-session" },
     });
 
     expect(tools.has("lsp-rename")).toBe(true);
@@ -284,7 +284,7 @@ describe("Claude Code tool registration", () => {
     await emitSessionStart(handlers, {
       cwd: dir,
       ui: { notify },
-      sessionManager: { getBranch: () => [] },
+      sessionManager: { getBranch: () => [], getSessionId: () => "test-session" },
     });
 
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("nope"), "error");

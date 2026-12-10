@@ -71,7 +71,7 @@ async function emitSessionStart(
           setStatus: vi.fn(),
           theme: { fg: (_k: string, text: string) => text },
         },
-        sessionManager: { getBranch: () => [] },
+        sessionManager: { getBranch: () => [], getSessionId: () => "test-session" },
       },
     );
   }
