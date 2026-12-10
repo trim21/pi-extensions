@@ -483,7 +483,7 @@ describe("opencode read reports LSP diagnostics", () => {
     const lspCtx = {
       cwd: lspDir,
       ui: { notify: vi.fn(), setStatus: vi.fn() },
-      sessionManager: { getBranch: () => [] },
+      sessionManager: { getBranch: () => [], getSessionId: () => "test-session" },
     };
     try {
       for (const handler of recorder.handlers.get("session_start") ?? []) {

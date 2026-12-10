@@ -276,16 +276,17 @@ function describeValue(value: unknown): string {
 
 /**
  * 解析 initializationOptions：静态值按环境变量深插值；配置了 initializationOptionsCommand
- * 时执行该命令（cwd 为服务器 root，环境含已解析的 per-server env），stdout 的 JSON 对象
- * 与静态值深合并（命令优先）。
+ * 时执行该命令（cwd 为服务器 root，环境含已解析的 per-server env 与 PI_SESSION_ID），
+ * stdout 的 JSON 对象与静态值深合并（命令优先）。
  */
 async function resolveInitializationOptions(
   config: ServerConfig,
   root: string,
   cwd: string,
   env: NodeJS.ProcessEnv | undefined,
+  sessionId: string | undefined,
 ): Promise<Record<string, unknown> | undefined> {
-  const variables = { ...process.env, ...env };
+  const variables = { ...process.env, ...env, ...(sessionId && { PI_SESSION_ID: sessionId }) };
   const staticOptions = interpolateEnvDeep(config.initializationOptions, variables) as
     Record<string, unknown> | undefined;
   const command = config.initializationOptionsCommand;
@@ -371,7 +372,7 @@ export class ConfigAdapter implements LspServerAdapter {
     this.diagnosticsWaitMs = config.diagnosticsWaitMs;
   }
 
-  async spawn(root: string, cwd: string): Promise<LspServerHandle | undefined> {
+  async spawn(root: string, cwd: string, sessionId?: string): Promise<LspServerHandle | undefined> {
     const bin = this.config.bin;
     const setup = this.config.setup;
     // setup 的环境与 initializationOptionsCommand 同构（process env + 已解析 env）。
@@ -396,7 +397,13 @@ export class ConfigAdapter implements LspServerAdapter {
       return undefined;
     }
     env ??= await resolveEnv(this.config.env, root, cwd);
-    const initialization = await resolveInitializationOptions(this.config, root, cwd, env);
+    const initialization = await resolveInitializationOptions(
+      this.config,
+      root,
+      cwd,
+      env,
+      sessionId,
+    );
     return {
       process: spawnProcess(resolved, this.config.args ?? [], {
         cwd: root,

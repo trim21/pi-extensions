@@ -561,6 +561,69 @@ describe("ConfigAdapter.spawn", () => {
     }
   });
 
+  it("initializationOptionsCommand 读到 PI_SESSION_ID，setup / env.sh 与静态插值只按约定注入", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lsp-server-config-"));
+    const logFile = join(dir, "setup.log");
+    const append = String.raw`require("node:fs").appendFileSync(${JSON.stringify(logFile)}, String(process.env.PI_SESSION_ID) + "\n")`;
+    try {
+      const adapter = new ConfigAdapter(
+        "mock",
+        parse({
+          bin: process.execPath,
+          args: ["-e", "setTimeout(() => {}, 10000)"],
+          setup: [process.execPath, "-e", append],
+          env: {
+            MOCK_SESSION: {
+              sh: [process.execPath, "-e", "console.log(String(process.env.PI_SESSION_ID))"],
+            },
+          },
+          initializationOptions: { staticSession: "${PI_SESSION_ID}" },
+          initializationOptionsCommand: [
+            process.execPath,
+            "-e",
+            "console.log(JSON.stringify({commandSession: process.env.PI_SESSION_ID ?? null, envsh: process.env.MOCK_SESSION ?? null}))",
+          ],
+        }),
+      );
+      const handle = await adapter.spawn(dir, dir, "lsp-test-session-id");
+      expect(handle?.initialization).toEqual({
+        staticSession: "lsp-test-session-id",
+        commandSession: "lsp-test-session-id",
+        envsh: process.env.PI_SESSION_ID ?? "undefined",
+      });
+      // setup 只拿到 process env，没有系统注入的会话标识
+      expect((await readFile(logFile, "utf8")).trim()).not.toBe("lsp-test-session-id");
+      handle?.process.kill();
+      await new Promise((resolve) => handle!.process.once("exit", resolve));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("未传 session id 时 initializationOptionsCommand 不覆盖已有环境", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lsp-server-config-"));
+    try {
+      const adapter = new ConfigAdapter(
+        "mock",
+        parse({
+          bin: process.execPath,
+          args: ["-e", "setTimeout(() => {}, 10000)"],
+          initializationOptionsCommand: [
+            process.execPath,
+            "-e",
+            "console.log(JSON.stringify({session: process.env.PI_SESSION_ID ?? null}))",
+          ],
+        }),
+      );
+      const handle = await adapter.spawn(dir, dir);
+      expect(handle?.initialization).toEqual({ session: process.env.PI_SESSION_ID ?? null });
+      handle?.process.kill();
+      await new Promise((resolve) => handle!.process.once("exit", resolve));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("setup 每次启动前无条件执行（binary 存在也执行），stdout 被忽略", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lsp-server-config-"));
     const logFile = join(dir, "setup.log");

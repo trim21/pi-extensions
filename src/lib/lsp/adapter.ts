@@ -47,7 +47,8 @@ export interface LspServerAdapter {
   readonly startupTimeoutMs?: number;
   /** per-server 诊断等待时长（ms）；缺省用全局配置 / client 默认。 */
   readonly diagnosticsWaitMs?: number;
-  spawn(root: string, cwd: string): Promise<LspServerHandle | undefined>;
+  /** sessionId 仅供 initializationOptionsCommand 读取（PI_SESSION_ID）。 */
+  spawn(root: string, cwd: string, sessionId?: string): Promise<LspServerHandle | undefined>;
 }
 
 /**

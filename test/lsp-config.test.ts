@@ -521,12 +521,59 @@ describe("lsp config validation", () => {
     const call = on.mock.calls.find((c) => c[0] === "session_start");
     const handler = call?.[1] as (
       event: unknown,
-      ctx: { cwd: string; ui: { notify: ReturnType<typeof vi.fn> } },
+      ctx: {
+        cwd: string;
+        sessionManager: { getSessionId: () => string };
+        ui: { notify: ReturnType<typeof vi.fn> };
+      },
     ) => Promise<void>;
     const notify = vi.fn();
-    await handler({}, { cwd: dir, ui: { notify } });
+    await handler(
+      {},
+      {
+        cwd: dir,
+        sessionManager: { getSessionId: () => "test-session" },
+        ui: { notify },
+      },
+    );
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("nope"), "error");
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("session_start 取 session id 并传给 adapter.spawn", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lsp-config-"));
+    await writeFile(join(dir, "a.py"), "x = 1\n");
+    const globalFile = join(dir, "global.json");
+    await writeFile(globalFile, JSON.stringify({ servers: { mock: {} } }));
+    const spawn = vi.fn(async () => ({ process: spawnProcess(process.execPath, [fixture]) }));
+    const adapter: LspServerAdapter = { id: "mock", extensions: [".py"], spawn };
+    const on = vi.fn();
+    const onEnabled = vi.fn();
+    createLspManager(
+      { on, registerCommand: vi.fn() } as unknown as ExtensionAPI,
+      { onEnabled },
+      { adapters: [adapter], globalConfigPath: globalFile },
+    );
+    const start = on.mock.calls.find((c) => c[0] === "session_start")?.[1] as (
+      event: unknown,
+      ctx: unknown,
+    ) => Promise<void>;
+    await start(
+      {},
+      {
+        cwd: dir,
+        sessionManager: { getSessionId: () => "session-abc" },
+        ui: { notify: vi.fn() },
+      },
+    );
+    const service = onEnabled.mock.calls[0]?.[1] as LspService;
+    try {
+      await service.touchFile(join(dir, "a.py"), dir);
+      expect(spawn).toHaveBeenCalledWith(dir, dir, "session-abc");
+    } finally {
+      await service.shutdownAll();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -535,9 +582,10 @@ describe("session 替换后旧 ctx 失效（stale ctx）", () => {
   // LSP service 持有的闭包（status 渲染、sessionNotify）可能在此之后触发。
   const STALE_ERROR = new Error("This extension ctx is stale after session replacement or reload.");
 
-  function staleCtx(cwd: string): { cwd: string; ui: never } {
+  function staleCtx(cwd: string): { cwd: string; sessionManager: unknown; ui: never } {
     return {
       cwd,
+      sessionManager: { getSessionId: () => "stale-session" },
       get ui(): never {
         throw STALE_ERROR;
       },
