@@ -122,7 +122,7 @@ export function registerSessionTools(bus: ToolBus, pi: ExtensionAPI): void {
       }
       const parsed = todoSchema.safeParse(entry.message.details);
       if (parsed.success) {
-        ctx.ui.setWidget("claude-code-todos", formatTodos(parsed.data.todos));
+        ctx.ui.setWidget("todo", formatTodos(parsed.data.todos));
       }
     }
   });
@@ -149,7 +149,7 @@ export function registerSessionTools(bus: ToolBus, pi: ExtensionAPI): void {
           };
         })
         .filter((todo) => todo.content !== "");
-      ctx.ui.setWidget("claude-code-todos", formatTodos(todos));
+      ctx.ui.setWidget("todo", formatTodos(todos));
       return Promise.resolve({
         content: [
           {

@@ -1678,7 +1678,7 @@ describe("TodoWrite and AskUserQuestion", () => {
       },
       ctx,
     );
-    expect(ctx.ui.setWidget).toHaveBeenCalledWith("claude-code-todos", [
+    expect(ctx.ui.setWidget).toHaveBeenCalledWith("todo", [
       "Progress: 0/2 (0%)",
       "- [>] Running tests",
       "- [ ] Build",
@@ -1733,7 +1733,7 @@ describe("TodoWrite and AskUserQuestion", () => {
       ui: { setWidget, notify: vi.fn() },
     });
 
-    expect(setWidget).toHaveBeenCalledWith("claude-code-todos", [
+    expect(setWidget).toHaveBeenCalledWith("todo", [
       "Progress: 0/2 (0%)",
       "- [>] Running tests",
       "- [ ] Build",
