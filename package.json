@@ -27,6 +27,7 @@
     "test:coverage": "vitest run --coverage",
     "sandbox": "jiti bin/sandbox.ts",
     "aft-search": "jiti bin/aft-search.ts",
+    "prompt-eval": "jiti bin/prompt-eval.ts",
     "build:holder": "esbuild src/bwrap/holder.ts --format=esm --target=node24 --outfile=src/bwrap/holder.js",
     "prepare": "husky",
     "build:codemode-worker": "esbuild src/codemode/worker.ts --bundle --platform=node --external:quickjs-wasi --format=esm --target=node24 --outfile=src/codemode/worker.js"

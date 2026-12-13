@@ -4,7 +4,7 @@ Executes a given bash command and returns its output.
 
 The working directory persists between commands, but shell state does not. The shell environment is initialized from the user's profile (bash or zsh).
 
-Commands run in a sandbox: no write access outside the workspace and no network access. The harness will not offer unsandboxed execution unless you request it. When a command needs privileges the sandbox denies (network access, writing outside the workspace), request them explicitly with the `dangerouslyDisableSandbox` parameter and let the user approve or deny it; do not work around the sandbox with caches, alternate installs, or by silently narrowing the task.
+Commands run in a sandbox: no write access outside the workspace and no network access. The harness will not offer unsandboxed execution unless you request it. Request it with `dangerouslyDisableSandbox` when the task genuinely needs something the sandbox denies — for example installing dependencies from a registry (`uv sync`, `pnpm install`), fetching or pushing with git, downloading files with `curl`/`wget`, or writing outside the workspace and `/tmp/`. Do not work around the sandbox with caches, alternate installs, or by silently narrowing the task.
 
 Long command output is automatically truncated and the full output is saved to a file. Avoid piping commands through `tail` to limit output unless you have a specific reason.
 

@@ -380,9 +380,11 @@ const UNSANDBOXED_DENIED = "User denied unsandboxed execution.";
 const UNSANDBOXED_DENIED_IN_CODEMODE =
   "Unsandboxed execution needs user approval, which codemode cannot ask for. Call Bash directly instead of from a script.";
 
-/** 命令没经沙箱时沿用 prompt 里的说法，给出在沙盒外重跑的手段。 */
+/** 命令没经沙箱时给出在沙盒外重跑的手段；示例覆盖最常见的 registry 安装与网络拉取。 */
 const SANDBOX_ESCAPE_HATCH =
-  "If the command needs more than that, use the `dangerouslyDisableSandbox` parameter to request unsandboxed execution; the user must approve this request.";
+  "If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, " +
+  "request unsandboxed execution with the `dangerouslyDisableSandbox` parameter and let the user decide. " +
+  "Do not substitute caches, alternate installs, or a narrowed task.";
 
 /**
  * 命令失败时作为独立信息块附上的沙箱状态：默认写边界 + 网络层级，以及在沙盒外重跑的手段。

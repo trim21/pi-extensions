@@ -1244,7 +1244,7 @@ describe("describeSandbox", () => {
     expect(render({})).toMatchInlineSnapshot(`
       "<system-reminder>
       This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the command needs more than that, use the \`dangerouslyDisableSandbox\` parameter to request unsandboxed execution; the user must approve this request.
+      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task.
       </system-reminder>"
     `);
   });
@@ -1253,7 +1253,7 @@ describe("describeSandbox", () => {
     expect(render({ fs: { ...baseConfig.fs, mode: "readonly" } })).toMatchInlineSnapshot(`
       "<system-reminder>
       This command ran in a sandbox: the filesystem is read-only; network access is off.
-      If the command needs more than that, use the \`dangerouslyDisableSandbox\` parameter to request unsandboxed execution; the user must approve this request.
+      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task.
       </system-reminder>"
     `);
   });
@@ -1299,7 +1299,7 @@ describe("describeSandbox", () => {
     ).toMatchInlineSnapshot(`
       "<system-reminder>
       This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the command needs more than that, use the \`dangerouslyDisableSandbox\` parameter to request unsandboxed execution; the user must approve this request.
+      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task.
       </system-reminder>"
     `);
   });

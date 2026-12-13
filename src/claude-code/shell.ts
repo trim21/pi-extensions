@@ -121,7 +121,9 @@ export function registerShellTools(bus: ToolBus, pi: ExtensionAPI, runtime: Bwra
           )
           .optional(),
         dangerouslyDisableSandbox: booleanParam()
-          .describe("Request one-time unsandboxed execution. The user must approve this request.")
+          .describe(
+            "Request one-time unsandboxed execution. Use this when the task needs network access (e.g. installing dependencies from a registry, git fetch, downloading files) or writes outside the workspace. The user must approve this request.",
+          )
           .optional(),
       }),
       async execute(id, params, signal, onUpdate, ctx, callOptions) {
