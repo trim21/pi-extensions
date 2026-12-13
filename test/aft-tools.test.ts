@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, vi } from "vitest";
 
 import { type AftState, callAftTool } from "../src/aft/bridge.js";
 import {
+  awaitSemanticIndexReady,
   buildOutlineSubtitle,
   buildZoomSubtitle,
   callCallgraphWithBuildRetry,
@@ -256,6 +257,94 @@ describe("formatSemanticIndexProgress", () => {
       ),
     ).toBeUndefined();
   });
+
+  it("formats data-layer chunk progress", () => {
+    expect(
+      formatSemanticIndexProgress(
+        building({ stage: "filling", chunks: 4215, chunks_embedded: 1000 }),
+      ),
+    ).toBe("语义索引构建中 (filling) · 1000/4215 chunks (24%)");
+  });
+
+  it("falls back to data-layer file progress", () => {
+    expect(
+      formatSemanticIndexProgress(building({ stage: "filling", files: 357, files_embedded: 120 })),
+    ).toBe("语义索引构建中 (filling) · 120/357 files (34%)");
+  });
+
+  it("formats a refreshing index as progress", () => {
+    expect(
+      formatSemanticIndexProgress({
+        semantic_index: { status: "refreshing", files: 10, files_embedded: 2 },
+      }),
+    ).toBe("语义索引构建中 · 2/10 files (20%)");
+  });
+});
+
+function statusTransport(snapshots: Record<string, unknown>[]): {
+  transport: AftProjectTransport;
+  send: ReturnType<typeof vi.fn>;
+} {
+  let index = 0;
+  const send = vi.fn(async () => snapshots[Math.min(index++, snapshots.length - 1)]);
+  return {
+    transport: {
+      send,
+      toolCall: vi.fn(),
+      getCwd: () => "/repo",
+      getCachedStatus: () => null,
+      cacheStatusSnapshot: () => {},
+    },
+    send,
+  };
+}
+
+describe("awaitSemanticIndexReady", () => {
+  it("waits through progress snapshots until the index is ready", async () => {
+    const { transport, send } = statusTransport([
+      building({ stage: "loading_embedding_model" }),
+      building({ stage: "filling", chunks: 10, chunks_embedded: 4 }),
+      { semantic_index: { status: "ready" } },
+    ]);
+    const seen: unknown[] = [];
+    await awaitSemanticIndexReady(transport, {
+      timeoutMs: 1_000,
+      pollIntervalMs: 1,
+      onSnapshot: (snapshot) => {
+        seen.push(snapshot);
+      },
+    });
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(seen).toHaveLength(3);
+  });
+
+  it("returns immediately when the index is ready", async () => {
+    const { transport, send } = statusTransport([{ semantic_index: { status: "ready" } }]);
+    await awaitSemanticIndexReady(transport, { timeoutMs: 1_000, pollIntervalMs: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait when semantic search is off", async () => {
+    const { transport, send } = statusTransport([{}]);
+    await awaitSemanticIndexReady(transport, { timeoutMs: 1_000, pollIntervalMs: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats failure statuses as settled", async () => {
+    const { transport, send } = statusTransport([
+      { semantic_index: { status: "backend_unavailable" } },
+    ]);
+    await awaitSemanticIndexReady(transport, { timeoutMs: 1_000, pollIntervalMs: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up at the timeout", async () => {
+    const { transport, send } = statusTransport([building({ stage: "filling" })]);
+    const started = Date.now();
+    await awaitSemanticIndexReady(transport, { timeoutMs: 20, pollIntervalMs: 5 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(15);
+    expect(send.mock.calls.length).toBeGreaterThan(1);
+  });
 });
 
 function createFormatter() {
@@ -277,6 +366,17 @@ describe("createSemanticIndexProgressFormatter", () => {
     advance(10_000);
     expect(format(building({ stage: "embedding", embedded_chunks: 100, total_chunks: 1000 }))).toBe(
       "语义索引构建中 (embedding) · 100/1000 chunks (10%) · 剩余约 1m30s",
+    );
+  });
+
+  it("extrapolates eta from data-layer chunk counts", () => {
+    const { advance, format } = createFormatter();
+    expect(format(building({ stage: "filling", chunks: 1000, chunks_embedded: 0 }))).toBe(
+      "语义索引构建中 (filling) · 0/1000 chunks (0%)",
+    );
+    advance(10_000);
+    expect(format(building({ stage: "filling", chunks: 1000, chunks_embedded: 100 }))).toBe(
+      "语义索引构建中 (filling) · 100/1000 chunks (10%) · 剩余约 1m30s",
     );
   });
 

@@ -55,7 +55,7 @@ export async function createAftState(
   return { logger, pool };
 }
 
-/** semantic_search 等待索引构建完成的上限（与 Rust 侧 AFT_WAIT_FOR_SEMANTIC_READY_MS 一致）。 */
+/** 扩展侧等待语义索引就绪的上限；同一数值继续注入 AFT_WAIT_FOR_SEMANTIC_READY_MS 供旧 Rust 路径使用。 */
 export const SEMANTIC_INDEX_WAIT_TIMEOUT_MS = 3_600_000;
 
 /**
