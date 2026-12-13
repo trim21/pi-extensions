@@ -85,9 +85,11 @@ outline / zoom / callgraph / search 为纯只读查询，MUST NOT 经过写保�
 
 #### Scenario: 首次调用等待索引
 
-- **WHEN** `aft_search` 已注册且 status 快照的 `semantic_index.status` 仍是 `progress`（`building` / `loading` / `refreshing`）
+- **WHEN** `aft_search` 已注册且 status 快照的 `semantic_index.status` 仍是 `progress`（`building` / `loading` / `refreshing`），并且本轮填充正在进行
 - **THEN** 调用阻塞轮询到索引就绪（至多 3600 秒，即 1 小时）；等待期间把构建进度作为 toolcall 进度回传
 - **AND** 状态为 `ready`、索引失败/不可用或语义搜索未开启时直接放行，不等待
+- **AND** 平面已缓存向量、但本轮填充没有在进行（`filling` 为 false 且未在等另一次填充）时直接放行：引擎对这种“缓存可用但本轮填充未成功”的平面一直报 `building/filling`，等下去不会自行推进
+- **AND** 进度连续 60 秒没有任何变化时放行，避免填充卡死时把搜索拖到上限
 - **AND** 等待窗口耗尽时放行搜索并返回当时可用的结果，而不是报错
 
 ### Requirement: 相对路径在扩展侧解析后转发
@@ -245,7 +247,7 @@ AFT 工具基于 Rust bridge 进程池（`src/aft/bridge.ts`）：每个扩展�
 - **配置**（`src/aft/config.ts`）：用户级 `aft.jsonc`——`enabled`（默认 true）、`indexes.semantic`（默认 true，与 AFT 侧默认一致；旧键 `semantic_search` 兼容读取，`indexes.semantic` 优先，涉及外部 embedding 后端，仅用户级可开）。
 - **感知工具只读**：outline / zoom / callgraph / search 均为纯只读查询，不经过写保护审批；写类能力（符号重命名、跨文件引用更新）由 LSP 侧的 `lsp-rename` 承接。
 - **callgraph 冷构建**：Rust 侧内联等待窗口之外，扩展侧每 3 秒重试、总预算 90 秒；预算耗尽才把 `callgraph_building` 软结果交给模型。
-- **语义搜索**：语义索引开启且外部后端就绪时注册 `aft_search`；搜索前读取并轮询 status 快照的 `semantic_index.status`（0.64+ 由 data layer 的 meaning plane 提供），只有 `progress` 状态（building / loading / refreshing）才等待，最长 3600 秒（`SEMANTIC_INDEX_WAIT_TIMEOUT_MS`）；ready、失败/不可用或未开启直接放行，超时后也放行并把当时可用的结果交给模型。`bin/aft-search.ts` 走同一等待逻辑。
+- **语义搜索**：语义索引开启且外部后端就绪时注册 `aft_search`；搜索前轮询 status 快照的 `semantic_index`（0.64+ 由 data layer 的 meaning plane 提供），只在本轮填充进行中（`filling` 为 true）且状态为 `progress` 时等待，最长 3600 秒（`SEMANTIC_INDEX_WAIT_TIMEOUT_MS`），进度 60 秒无变化即放行；ready、失败/不可用、未开启、以及“已缓存向量但本轮填充未在进行”都直接放行。`bin/aft-search.ts` 走同一等待逻辑。
 - sessionId 传给 Rust 侧做 undo / checkpoint 作用域。
 
 涉及文件：`src/aft/`（tools.ts / bridge.ts / config.ts / index.ts）。
