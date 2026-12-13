@@ -295,8 +295,21 @@ describe.skipIf(!ENABLED)("aft e2e schema contract", () => {
 
   afterAll(async () => {
     await pool?.shutdown().catch(() => {});
-    if (home !== undefined) {
-      await rm(home, { recursive: true, force: true });
+    if (home === undefined) {
+      return;
+    }
+    // shutdown 后 aft 侧可能仍有后台任务在写缓存（LSP 包安装），rm 与其竞态会抛
+    // ENOTEMPTY（force 只吞 ENOENT），重试几轮等写入结束。
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rm(home, { recursive: true, force: true });
+        return;
+      } catch (error) {
+        if (attempt >= 4 || (error as NodeJS.ErrnoException).code !== "ENOTEMPTY") {
+          throw error;
+        }
+        await sleep(500);
+      }
     }
   }, TEST_TIMEOUT_MS);
 
