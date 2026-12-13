@@ -106,6 +106,9 @@ function buildDescription(tools: readonly CallableTool[]): string {
     "- The code is the body of an async function: top-level `await` and `return` both work.",
     "- Call tools with `await call(name, args)`. Arguments and results make a JSON round trip,",
     "  and a failing tool rejects with a `CallFailedError` you can catch.",
+    "- The tools declared below via `declare function call(...)` are sandbox-only: they exist only",
+    "  inside codemode scripts and can only be invoked with `call(name, args)` — they are not",
+    '  top-level tools, and invoking them directly fails with "Tool not found".',
     "- Only what the script passes to `text(value)` / `console.log(...)` and its `return` value enter",
     "  this conversation; nested calls and their results stay out of it. Print what the next step needs,",
     "  nothing else.",
@@ -290,10 +293,12 @@ export function createCodemodeTools(pi: ExtensionAPI): CodemodeTools {
         name: CODEMODE_TOOL_NAME,
         label: "codemode",
         description: buildDescription(tools),
-        promptSnippet: "codemode: run JavaScript that calls tools in parallel",
+        promptSnippet:
+          "run JavaScript that calls tools in parallel; tools in its declarations block are sandbox-only, callable via call() inside a script, never directly",
         promptGuidelines: [
           "Use codemode to batch or chain several tool calls, or to filter large tool output down to what matters, instead of issuing many individual tool calls.",
           "Keep codemode output minimal: pass only the content the next step needs to `text(value)`, not whole tool results or data you will not use.",
+          "Tools declared in codemode's `declare function call(...)` block are sandbox-only: invoke them via `call(name, args)` inside a script — never as top-level tool calls.",
         ],
         parameters: z.object({
           code: z
