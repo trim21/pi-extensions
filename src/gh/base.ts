@@ -638,7 +638,7 @@ export function checksVerdict(options: {
   /** All Actions jobs of the head commit; the ones that did not succeed enter `failedJobs`. */
   actionJobs?: readonly ActionJob[];
 }): ChecksVerdict {
-  const { poll, actionJobs } = options;
+  const { poll, actionJobs = [] } = options;
   const failed = poll.checks.filter((c) => c.bucket === "fail");
 
   if (failed.length === 0 && poll.outcome === "completed") {
@@ -646,7 +646,7 @@ export function checksVerdict(options: {
   }
 
   if (failed.length > 0) {
-    const failedJobs: FailedActionJob[] = (actionJobs ?? [])
+    const failedJobs: FailedActionJob[] = actionJobs
       .filter((j) => !j.conclusion || FAILED_JOB_CONCLUSIONS.has(j.conclusion))
       .map((j) => ({
         runId: j.runId,

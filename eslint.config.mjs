@@ -121,6 +121,9 @@ export default defineConfig(
       "unicorn/no-asterisk-prefix-in-documentation-comments": "off",
       // 把 `\u0000` 改写成 `\0` 这类「更短转义」纯属无意义改写，禁用。
       "unicorn/prefer-short-escape-sequences": "off",
+      // v81 把该规则放进 recommended：它要求把 `\uFEFF`（BOM）、`\u0000`（talk 邮箱分隔符）
+      // 这类转义提取成命名常量，但仓库里这些转义的出现位置少且语义已在注释里说明，提取是噪音。
+      "unicorn/no-magic-escape-sequences": "off",
       // 合并相邻 guard 会把多分支判断并成超长条件（如 web/fetch.ts 的 mime 分支），
       // 且 autofix 后的条件顺序还会连带触发 prefer-simple-condition-first。
       "unicorn/prefer-combined-guards": "off",
