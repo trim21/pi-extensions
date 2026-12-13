@@ -17,6 +17,7 @@ import {
   coerceTargetParam,
   formatCallgraphSections,
   PLAIN_CALLGRAPH_THEME,
+  semanticIndexStatusKind,
   type StatusSnapshot,
 } from "@cortexkit/aft-bridge";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -445,54 +446,37 @@ export function registerCallgraphTool(bus: ToolBus, ctx: AftToolContext): void {
 }
 
 /**
- * 语义索引进度订阅：索引冷构建期间 Rust 侧每秒推送一次 status_changed 帧
- * （status_debounce_loop），aft-bridge 广播给 subscribeStatus 监听器。搜索
- * 请求阻塞等待索引就绪（最长 SEMANTIC_INDEX_WAIT_TIMEOUT_MS）时，把进度
- * 经 onUpdate 流式显示给用户，而不是无声干等。
- */
-
-/** `BinaryBridge.subscribeStatus` 的能力探测类型：AftProjectTransport 接口上未暴露。 */
-interface StatusSubscribableBridge {
-  subscribeStatus(listener: (snapshot: StatusSnapshot) => void): () => void;
-}
-
-/**
- * 运行时能力探测：`AftProjectTransport` 接口没声明 subscribeStatus，但实际实现
- * （BinaryBridge）有。用 in 收窄做真检查，而不是断言成「一定支持」。
- */
-function isStatusSubscribable(
-  bridge: AftProjectTransport,
-): bridge is AftProjectTransport & StatusSubscribableBridge {
-  return "subscribeStatus" in bridge && typeof bridge.subscribeStatus === "function";
-}
-
-export function subscribeBridgeStatus(
-  bridge: AftProjectTransport,
-  listener: (snapshot: StatusSnapshot) => void,
-): (() => void) | undefined {
-  if (!isStatusSubscribable(bridge)) {
-    return undefined;
-  }
-  return bridge.subscribeStatus(listener);
-}
-
-/**
  * Rust 侧 status 快照里语义索引构建进度（SemanticHealthComponentSnapshot 的
  * Building 分支）。上游控制的 schema：只声明真正读取的字段，未声明键忽略。
+ *
+ * data layer 的 meaning plane 用 `chunks` / `chunks_embedded` /
+ * `files` / `files_embedded` 报进度；旧索引用 `embedded_chunks` /
+ * `total_chunks` / `current_batch` / `total_batches`。两套都接。
  */
 const semanticIndexProgressSchema = Type.Object({
-  // Rust 侧两种状态值：health report 用 "building"，subc 状态推送用 "loading"。
-  status: Type.Union([Type.Literal("building"), Type.Literal("loading")]),
+  // Rust 侧状态值：health report 用 "building"，subc 状态推送用 "loading"，
+  // 已建索引刷新文件期间用 "refreshing"。
+  status: Type.Union([
+    Type.Literal("building"),
+    Type.Literal("loading"),
+    Type.Literal("refreshing"),
+  ]),
   stage: Type.Optional(Type.String()),
   embedded_chunks: Type.Optional(Type.Integer()),
   total_chunks: Type.Optional(Type.Integer()),
   current_batch: Type.Optional(Type.Integer()),
   total_batches: Type.Optional(Type.Integer()),
+  files: Type.Optional(Type.Integer()),
+  files_embedded: Type.Optional(Type.Integer()),
+  chunks: Type.Optional(Type.Integer()),
+  chunks_embedded: Type.Optional(Type.Integer()),
+  entries_done: Type.Optional(Type.Integer()),
+  entries_total: Type.Optional(Type.Integer()),
 });
 
 type SemanticIndexProgress = Static<typeof semanticIndexProgressSchema>;
 
-/** 解析快照里的语义索引构建进度；非 Building 或形状不符返回 undefined（不显示）。 */
+/** 解析快照里的语义索引构建进度；非构建中或形状不符返回 undefined（不显示）。 */
 function parseSemanticIndexProgress(snapshot: StatusSnapshot): SemanticIndexProgress | undefined {
   const raw = snapshot.semantic_index;
   if (raw === undefined) {
@@ -507,16 +491,18 @@ function parseSemanticIndexProgress(snapshot: StatusSnapshot): SemanticIndexProg
 
 function semanticIndexProgressParts(progress: SemanticIndexProgress): string[] {
   const parts = [`语义索引构建中${progress.stage === undefined ? "" : ` (${progress.stage})`}`];
-  if (
-    progress.embedded_chunks !== undefined &&
-    progress.total_chunks !== undefined &&
-    progress.total_chunks > 0
+  const chunksDone = progress.chunks_embedded ?? progress.embedded_chunks;
+  const chunksTotal = progress.chunks ?? progress.total_chunks;
+  if (chunksDone !== undefined && chunksTotal !== undefined && chunksTotal > 0) {
+    const percent = Math.min(100, Math.round((chunksDone / chunksTotal) * 100));
+    parts.push(`${chunksDone}/${chunksTotal} chunks (${percent}%)`);
+  } else if (
+    progress.files_embedded !== undefined &&
+    progress.files !== undefined &&
+    progress.files > 0
   ) {
-    const percent = Math.min(
-      100,
-      Math.round((progress.embedded_chunks / progress.total_chunks) * 100),
-    );
-    parts.push(`${progress.embedded_chunks}/${progress.total_chunks} chunks (${percent}%)`);
+    const percent = Math.min(100, Math.round((progress.files_embedded / progress.files) * 100));
+    parts.push(`${progress.files_embedded}/${progress.files} files (${percent}%)`);
   }
   if (
     progress.current_batch !== undefined &&
@@ -524,6 +510,13 @@ function semanticIndexProgressParts(progress: SemanticIndexProgress): string[] {
     progress.total_batches > 0
   ) {
     parts.push(`batch ${progress.current_batch}/${progress.total_batches}`);
+  }
+  if (
+    progress.entries_done !== undefined &&
+    progress.entries_total !== undefined &&
+    progress.entries_total > 0
+  ) {
+    parts.push(`${progress.entries_done}/${progress.entries_total}`);
   }
   return parts;
 }
@@ -582,7 +575,9 @@ export function createSemanticIndexProgressFormatter(options?: {
     }
     const parts = semanticIndexProgressParts(progress);
 
-    const { embedded_chunks: embedded, total_chunks: total, stage } = progress;
+    const embedded = progress.chunks_embedded ?? progress.embedded_chunks;
+    const total = progress.chunks ?? progress.total_chunks;
+    const { stage } = progress;
     const last = samples.at(-1);
     if (last !== undefined && last.stage !== stage) {
       samples = [];
@@ -618,6 +613,108 @@ export function createSemanticIndexProgressFormatter(options?: {
   };
 }
 
+const semanticIndexStatusSchema = Type.Object({
+  status: Type.String(),
+});
+
+/** 快照里的语义索引状态词；没有 `semantic_index` 说明语义搜索未开启。 */
+function parseSemanticIndexStatus(snapshot: StatusSnapshot): string | undefined {
+  const raw = snapshot.semantic_index;
+  if (raw === undefined) {
+    return undefined;
+  }
+  try {
+    return Value.Parse(semanticIndexStatusSchema, raw).status;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 语义索引是否还需要等待。`semanticIndexStatusKind` 覆盖 daemon 的全部状态词：
+ * progress 继续等，其余（ready / failure / inactive / 未知词）都直接放行，
+ * 避免索引不可用时把搜索拖到超时。
+ */
+function semanticIndexSettled(snapshot: StatusSnapshot): boolean {
+  const status = parseSemanticIndexStatus(snapshot);
+  if (status === undefined) {
+    return true;
+  }
+  return semanticIndexStatusKind(status) !== "progress";
+}
+
+async function readStatusSnapshot(
+  bridge: AftProjectTransport,
+): Promise<StatusSnapshot | undefined> {
+  try {
+    return await bridge.send("status", {});
+  } catch {
+    // 状态读取失败不应阻塞搜索：直接放行，让 search 自己返回结果或错误。
+    return undefined;
+  }
+}
+
+export interface AwaitSemanticIndexOptions {
+  /** 等待上限；超时后放行搜索（软降级，不报错）。 */
+  timeoutMs: number;
+  /** 用户中断：停止等待，把取消交给随后调用的工具。 */
+  signal?: AbortSignal;
+  /** 每收到一个 status 快照回调一次（首帧 + 轮询帧）。 */
+  onSnapshot?: (snapshot: StatusSnapshot) => void;
+  /** 测试用轮询间隔，默认 1s（与 daemon status 推送频率一致）。 */
+  pollIntervalMs?: number;
+}
+
+/**
+ * 搜索前等待语义索引离开构建状态。等待的是 status 快照里的
+ * `semantic_index.status`（0.64+ 由 data layer 的 meaning plane 提供），
+ * 而不是 Rust 侧旧语义索引的 readiness 状态——后者在 worktree 等只读
+ * checkout 上永远不进入 Building，等待会立即空转返回。
+ */
+export async function awaitSemanticIndexReady(
+  bridge: AftProjectTransport,
+  options: AwaitSemanticIndexOptions,
+): Promise<void> {
+  const deadline = Date.now() + options.timeoutMs;
+  const pollIntervalMs = options.pollIntervalMs ?? 1_000;
+
+  const initial = await readStatusSnapshot(bridge);
+  if (initial === undefined) {
+    return;
+  }
+  options.onSnapshot?.(initial);
+  if (semanticIndexSettled(initial)) {
+    return;
+  }
+
+  while (!options.signal?.aborted) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return;
+    }
+    try {
+      await sleep(
+        Math.min(pollIntervalMs, remaining),
+        undefined,
+        options.signal === undefined ? undefined : { signal: options.signal },
+      );
+    } catch {
+      return;
+    }
+    if (options.signal?.aborted) {
+      return;
+    }
+    const snapshot = await readStatusSnapshot(bridge);
+    if (snapshot === undefined) {
+      return;
+    }
+    options.onSnapshot?.(snapshot);
+    if (semanticIndexSettled(snapshot)) {
+      return;
+    }
+  }
+}
+
 const SearchParams = z.object({
   query: z
     .string()
@@ -643,7 +740,7 @@ export function registerSearchTool(bus: ToolBus, ctx: AftToolContext): void {
         "一个工具完成代码搜索：概念、标识符、错误串、正则、字面量、文件名自动路由到合适的引擎并按相关度排序。",
         "概念类查询（'ORM 如何构建并执行查询'）用自然语言整句——语义通道理解意图并匹配 docstring 和注释；",
         "精确名字、字符串、正则保持简短（'^export'、'Cargo.lock'）。",
-        "索引首次构建时本调用会阻塞到构建完成，避免返回部分结果。",
+        "语义索引仍在构建时本调用会等待其就绪（最长 1 小时），超时后返回当时可用的结果。",
       ].join("\n"),
       promptSnippet: "Search code by meaning or exact text",
       promptGuidelines: [SEARCH_PROMPT],
@@ -661,36 +758,34 @@ export function registerSearchTool(bus: ToolBus, ctx: AftToolContext): void {
 
         const bridge = bridgeFor(ctx);
         const formatProgress = createSemanticIndexProgressFormatter();
-        const stopProgress =
-          onUpdate === undefined
-            ? undefined
-            : subscribeBridgeStatus(bridge, (snapshot) => {
-                const text = formatProgress(snapshot);
-                if (text !== undefined) {
-                  onUpdate({ content: [{ type: "text", text }], details: undefined });
-                }
-              });
-        let response: Record<string, unknown>;
-        let text: string;
-        try {
-          ({ text, response } = await callAftTool(
-            bridge,
-            "search",
-            rawArgs,
-            resolveSessionId(extCtx),
-            {
-              // 默认 search 传输超时仅 60s，会早于索引等待（600s）触发；覆盖为等待
-              // 上限 + 常规执行预算。超时只说明响应被挤掉而非 bridge 挂死，保留
-              // 常驻的语义索引/LSP 状态。
-              transportTimeoutMs: SEMANTIC_INDEX_WAIT_TIMEOUT_MS + 60_000,
-              keepBridgeOnTimeout: true,
-            },
-            AFT_SOFT_CODES,
-            signal,
-          ));
-        } finally {
-          stopProgress?.();
-        }
+        await awaitSemanticIndexReady(bridge, {
+          timeoutMs: SEMANTIC_INDEX_WAIT_TIMEOUT_MS,
+          signal,
+          onSnapshot: (snapshot) => {
+            if (onUpdate === undefined) {
+              return;
+            }
+            const text = formatProgress(snapshot);
+            if (text !== undefined) {
+              onUpdate({ content: [{ type: "text", text }], details: undefined });
+            }
+          },
+        });
+        const { text, response } = await callAftTool(
+          bridge,
+          "search",
+          rawArgs,
+          resolveSessionId(extCtx),
+          {
+            // 默认 search 传输超时仅 60s，会早于索引等待触发；覆盖为等待
+            // 上限 + 常规执行预算。超时只说明响应被挤掉而非 bridge 挂死，保留
+            // 常驻的语义索引/LSP 状态。
+            transportTimeoutMs: SEMANTIC_INDEX_WAIT_TIMEOUT_MS + 60_000,
+            keepBridgeOnTimeout: true,
+          },
+          AFT_SOFT_CODES,
+          signal,
+        );
         const truncated = response.truncated === true;
         return {
           content: [{ type: "text", text }],

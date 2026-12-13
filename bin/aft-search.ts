@@ -10,8 +10,8 @@
  *
  * 约定：
  *   - 结果文本走 stdout，诊断信息一律以 `# ` 前缀走 stderr，便于分开重定向。
- *   - 语义索引首次构建会阻塞到完成（最长约 10 分钟），与 aft_search 工具行为一致；
- *     等待期间订阅 bridge status，把「语义索引构建中」进度逐条打到 stderr（无前缀），
+ *   - 语义索引仍在构建时会等待其就绪（最长 1 小时），与 aft_search 工具行为一致；
+ *     等待期间轮询 bridge status，把「语义索引构建中」进度逐条打到 stderr（无前缀），
  *     --raw-status 改为打印收到的完整 status 快照 JSON（调试字段形状用）。
  *   - 语义搜索未配置（未开索引开关 `indexes.semantic` 或未配外部 embedding 后端）
  *     时警告后继续跑词法搜索，不像扩展那样直接不注册工具。
@@ -32,9 +32,9 @@ import {
 } from "../src/aft/bridge.js";
 import { loadAftConfig } from "../src/aft/config.js";
 import {
+  awaitSemanticIndexReady,
   compactArgs,
   createSemanticIndexProgressFormatter,
-  subscribeBridgeStatus,
 } from "../src/aft/tools.js";
 import { expandHome } from "../src/lib/path.js";
 
@@ -118,29 +118,28 @@ async function search(flags: {
     });
     // CLI 没有 session，session id 传 undefined；
     // 超时策略与 aft_search 工具一致：覆盖默认 60s，容纳首次索引构建等待。
-    // 等待期间订阅 bridge status：语义索引 Building 时把进度（含剩余时间估计）
+    // 等待期间轮询 bridge status：语义索引构建中时把进度（含剩余时间估计）
     // 打到 stderr，--raw-status 则打印收到的完整快照（调试真实字段形状用）。
     const formatProgress = createSemanticIndexProgressFormatter();
-    const stopProgress = subscribeBridgeStatus(bridge, (snapshot) => {
-      if (flags.rawStatus === true) {
-        diagnose(`status: ${JSON.stringify(snapshot)}`);
-        return;
-      }
-      const text = formatProgress(snapshot);
-      if (text !== undefined) {
-        console.error(text);
-      }
+    await awaitSemanticIndexReady(bridge, {
+      timeoutMs: SEMANTIC_INDEX_WAIT_TIMEOUT_MS,
+      onSnapshot: (snapshot) => {
+        if (flags.rawStatus === true) {
+          diagnose(`status: ${JSON.stringify(snapshot)}`);
+          return;
+        }
+        const text = formatProgress(snapshot);
+        if (text !== undefined) {
+          console.error(text);
+        }
+      },
     });
-    try {
-      const { text } = await callAftTool(bridge, "search", rawArgs, undefined, {
-        transportTimeoutMs: SEMANTIC_INDEX_WAIT_TIMEOUT_MS + 60_000,
-        keepBridgeOnTimeout: true,
-      });
-      console.log(text);
-      return 0;
-    } finally {
-      stopProgress?.();
-    }
+    const { text } = await callAftTool(bridge, "search", rawArgs, undefined, {
+      transportTimeoutMs: SEMANTIC_INDEX_WAIT_TIMEOUT_MS + 60_000,
+      keepBridgeOnTimeout: true,
+    });
+    console.log(text);
+    return 0;
   } finally {
     await closeBridge();
   }
@@ -151,7 +150,7 @@ const command = defineCommand({
     name: "aft-search",
     description:
       "命令行版 aft_search：概念、标识符、错误串、正则、字面量、文件名自动路由到合适的引擎" +
-      "并按相关度排序。语义索引首次构建会阻塞到完成（最长约 10 分钟）。",
+      "并按相关度排序。语义索引仍在构建时会等待其就绪（最长 1 小时）。",
   },
   args: {
     query: {
