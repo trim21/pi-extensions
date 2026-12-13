@@ -148,10 +148,10 @@ export function formatTools(
 export function formatGuidelines(
   selectedTools: string[] | undefined,
   toolGuidelines: Record<string, readonly string[]> | undefined,
-  promptGuidelines: string[] | undefined,
+  promptGuidelines: string[] = [],
 ): string {
   const collected = (selectedTools ?? []).flatMap((name) => toolGuidelines?.[name] ?? []);
-  collected.push(...(promptGuidelines ?? []));
+  collected.push(...promptGuidelines);
 
   const seen = new Set<string>();
   const items: string[] = [];

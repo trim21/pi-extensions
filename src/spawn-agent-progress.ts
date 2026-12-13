@@ -91,7 +91,7 @@ function sanitizeProgressLine(text: string): string {
  */
 export function formatTokens(count: number): string {
   if (count < 1000) {
-    return count.toString();
+    return String(count);
   }
   if (count < 10_000) {
     return `${(count / 1000).toFixed(1)}k`;

@@ -89,13 +89,13 @@ function normalizeDomain(raw: string): string | undefined {
   }
 }
 
-function splitDomainFilter(domainFilter: string[] | undefined): {
+function splitDomainFilter(domainFilter: string[] = []): {
   includeSites: string[];
   excludeSites: string[];
 } {
   const includeSites: string[] = [];
   const excludeSites: string[] = [];
-  for (const raw of domainFilter ?? []) {
+  for (const raw of domainFilter) {
     const domain = normalizeDomain(raw);
     if (!domain) {
       continue;

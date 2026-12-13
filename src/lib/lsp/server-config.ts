@@ -106,9 +106,9 @@ export function mergeServerRecords(
 
 /** 组装启用的服务器列表：全部来自用户配置 servers（id → 配置），无内置默认。 */
 export function createAdapters(
-  userServers?: Readonly<Record<string, ServerConfig>>,
+  userServers: Readonly<Record<string, ServerConfig>> = {},
 ): LspServerAdapter[] {
-  return Object.entries(userServers ?? {}).map(([id, config]) => new ConfigAdapter(id, config));
+  return Object.entries(userServers).map(([id, config]) => new ConfigAdapter(id, config));
 }
 
 /** {root} / {cwd} 模板替换（bin / cwd 字段均支持）。 */
