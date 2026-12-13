@@ -472,6 +472,12 @@ const semanticIndexProgressSchema = Type.Object({
   chunks_embedded: Type.Optional(Type.Integer()),
   entries_done: Type.Optional(Type.Integer()),
   entries_total: Type.Optional(Type.Integer()),
+  /** 本轮填充是否在进行中；false 而状态仍是 progress 表示平面只是没标成 ready。 */
+  filling: Type.Optional(Type.Boolean()),
+  /** 本轮填充在等同仓库的另一次填充发布。 */
+  waiting_for_another_fill: Type.Optional(Type.Boolean()),
+  /** 上一次填充的失败原因，填充成功后清除。 */
+  error: Type.Optional(Type.String()),
 });
 
 type SemanticIndexProgress = Static<typeof semanticIndexProgressSchema>;
@@ -517,6 +523,9 @@ function semanticIndexProgressParts(progress: SemanticIndexProgress): string[] {
     progress.entries_total > 0
   ) {
     parts.push(`${progress.entries_done}/${progress.entries_total}`);
+  }
+  if (progress.error !== undefined) {
+    parts.push(`上次填充失败: ${progress.error}`);
   }
   return parts;
 }
@@ -634,13 +643,47 @@ function parseSemanticIndexStatus(snapshot: StatusSnapshot): string | undefined 
  * 语义索引是否还需要等待。`semanticIndexStatusKind` 覆盖 daemon 的全部状态词：
  * progress 继续等，其余（ready / failure / inactive / 未知词）都直接放行，
  * 避免索引不可用时把搜索拖到超时。
+ *
+ * progress 里还要再区分一次：平面已经缓存了向量、却因为本轮填充失败（或
+ * 从未在本进程成功过）而一直报 building/filling 时，`filling` 是 false，
+ * 状态不会自行推进，等下去只会空转到上限。此时直接放行，用已缓存的向量
+ * 搜索。
  */
 function semanticIndexSettled(snapshot: StatusSnapshot): boolean {
   const status = parseSemanticIndexStatus(snapshot);
   if (status === undefined) {
     return true;
   }
-  return semanticIndexStatusKind(status) !== "progress";
+  if (semanticIndexStatusKind(status) !== "progress") {
+    return true;
+  }
+  const progress = parseSemanticIndexProgress(snapshot);
+  if (progress === undefined) {
+    return false;
+  }
+  const cached = progress.chunks !== undefined || progress.files !== undefined;
+  return cached && progress.filling !== true && progress.waiting_for_another_fill !== true;
+}
+
+/** 进度签名：用于判断填充是否还在推进（把快照压成一个可比较的字符串）。 */
+function semanticIndexProgressSignature(snapshot: StatusSnapshot): string {
+  const progress = parseSemanticIndexProgress(snapshot);
+  if (progress === undefined) {
+    return parseSemanticIndexStatus(snapshot) ?? "";
+  }
+  return [
+    progress.status,
+    progress.stage,
+    progress.chunks ?? progress.total_chunks,
+    progress.chunks_embedded ?? progress.embedded_chunks,
+    progress.files,
+    progress.files_embedded,
+    progress.entries_done,
+    progress.entries_total,
+    progress.filling,
+    progress.waiting_for_another_fill,
+    progress.error,
+  ].join("|");
 }
 
 async function readStatusSnapshot(
@@ -663,13 +706,21 @@ export interface AwaitSemanticIndexOptions {
   onSnapshot?: (snapshot: StatusSnapshot) => void;
   /** 测试用轮询间隔，默认 1s（与 daemon status 推送频率一致）。 */
   pollIntervalMs?: number;
+  /** 进度多久没有变化就放行，默认 60s。 */
+  stallMs?: number;
 }
+
+/** 进度停滞多久后放弃等待。填充在推进时每个快照都会变，卡住时不再变化。 */
+const SEMANTIC_INDEX_STALL_MS = 60_000;
 
 /**
  * 搜索前等待语义索引离开构建状态。等待的是 status 快照里的
  * `semantic_index.status`（0.64+ 由 data layer 的 meaning plane 提供），
  * 而不是 Rust 侧旧语义索引的 readiness 状态——后者在 worktree 等只读
  * checkout 上永远不进入 Building，等待会立即空转返回。
+ *
+ * 三种情况都会放行：状态不再是 progress、平面已缓存向量但本轮填充没有在
+ * 进行（状态不会自行推进）、以及进度连续 `stallMs` 没有变化。
  */
 export async function awaitSemanticIndexReady(
   bridge: AftProjectTransport,
@@ -677,6 +728,7 @@ export async function awaitSemanticIndexReady(
 ): Promise<void> {
   const deadline = Date.now() + options.timeoutMs;
   const pollIntervalMs = options.pollIntervalMs ?? 1_000;
+  const stallMs = options.stallMs ?? SEMANTIC_INDEX_STALL_MS;
 
   const initial = await readStatusSnapshot(bridge);
   if (initial === undefined) {
@@ -686,6 +738,8 @@ export async function awaitSemanticIndexReady(
   if (semanticIndexSettled(initial)) {
     return;
   }
+  let signature = semanticIndexProgressSignature(initial);
+  let lastChangeAt = Date.now();
 
   while (!options.signal?.aborted) {
     const remaining = deadline - Date.now();
@@ -710,6 +764,15 @@ export async function awaitSemanticIndexReady(
     }
     options.onSnapshot?.(snapshot);
     if (semanticIndexSettled(snapshot)) {
+      return;
+    }
+    const next = semanticIndexProgressSignature(snapshot);
+    if (next !== signature) {
+      signature = next;
+      lastChangeAt = Date.now();
+      continue;
+    }
+    if (Date.now() - lastChangeAt >= stallMs) {
       return;
     }
   }

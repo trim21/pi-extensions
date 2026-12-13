@@ -302,8 +302,8 @@ function statusTransport(snapshots: Record<string, unknown>[]): {
 describe("awaitSemanticIndexReady", () => {
   it("waits through progress snapshots until the index is ready", async () => {
     const { transport, send } = statusTransport([
-      building({ stage: "loading_embedding_model" }),
-      building({ stage: "filling", chunks: 10, chunks_embedded: 4 }),
+      building({ stage: "loading_embedding_model", filling: true }),
+      building({ stage: "filling", chunks: 10, chunks_embedded: 4, filling: true }),
       { semantic_index: { status: "ready" } },
     ]);
     const seen: unknown[] = [];
@@ -338,8 +338,50 @@ describe("awaitSemanticIndexReady", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it("does not wait on a cached plane whose fill is not running", async () => {
+    // 已缓存向量、但本轮填充失败（或从未成功）时，引擎一直报 building/filling，
+    // 状态不会自行推进：等下去只会空转到上限。
+    const { transport, send } = statusTransport([
+      building({
+        stage: "filling",
+        chunks: 2213,
+        chunks_embedded: 2213,
+        files: 400,
+        files_embedded: 400,
+        files_pending: 0,
+        filling: false,
+        error: "embedding endpoint unreachable",
+      }),
+    ]);
+    await awaitSemanticIndexReady(transport, { timeoutMs: 1_000, pollIntervalMs: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("still waits when a fill is blocked on another fill", async () => {
+    const { transport, send } = statusTransport([
+      building({ stage: "filling", chunks: 10, chunks_embedded: 10, filling: true }),
+      { semantic_index: { status: "ready" } },
+    ]);
+    await awaitSemanticIndexReady(transport, { timeoutMs: 1_000, pollIntervalMs: 1 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("stalls out when progress stops advancing", async () => {
+    const { transport, send } = statusTransport([
+      building({ stage: "filling", chunks: 10, chunks_embedded: 3, filling: true }),
+    ]);
+    const started = Date.now();
+    await awaitSemanticIndexReady(transport, {
+      timeoutMs: 10_000,
+      pollIntervalMs: 5,
+      stallMs: 20,
+    });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(send.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it("gives up at the timeout", async () => {
-    const { transport, send } = statusTransport([building({ stage: "filling" })]);
+    const { transport, send } = statusTransport([building({ stage: "loading_embedding_model" })]);
     const started = Date.now();
     await awaitSemanticIndexReady(transport, { timeoutMs: 20, pollIntervalMs: 5 });
     expect(Date.now() - started).toBeGreaterThanOrEqual(15);
