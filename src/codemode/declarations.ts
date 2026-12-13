@@ -173,6 +173,8 @@ export function toScriptTools(tools: readonly ToolLike[]): ScriptTool[] {
 /** 渲染脚本侧的声明：每个工具一条 `call` 重载，外加 `fs` 原语、`CallFailedError` 与全局辅助函数。 */
 export function renderDeclarations(tools: readonly ToolLike[]): string {
   return [
+    "// Sandbox-only tools: available only via call(name, args) inside a codemode script —",
+    "// they are not top-level tools and cannot be invoked directly.",
     ...tools.map((tool) => renderOverload(tool)),
     // 动态名字的兜底重载，必须放最后
     "declare function call(name: string, args?: unknown): Promise<unknown>;",
