@@ -94,6 +94,16 @@ describe("createAftPool", () => {
     expect(inlineUserConfigTier).not.toHaveBeenCalled();
   });
 
+  it("injects nothing when only the variable name is configured", async () => {
+    // 只给 api_key_env 没给值：值应由用户的 shell 提供，扩展不注入。
+    const { poolOptions, configOverrides } = await poolOptionsFor(
+      remote({ apiKeyEnv: "MY_EMBED_KEY" }),
+    );
+    expect(poolOptions.childEnv.MY_EMBED_KEY).toBeUndefined();
+    expect(configOverrides.config).toHaveLength(1);
+    expect(inlineUserConfigTier).not.toHaveBeenCalled();
+  });
+
   it("injects a configured key under the internal variable name and tells aft to read it", async () => {
     const { poolOptions, configOverrides } = await poolOptionsFor(
       remote({ apiKey: "sk-test-value" }),

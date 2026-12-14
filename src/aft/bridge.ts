@@ -67,8 +67,9 @@ export const SEMANTIC_INDEX_WAIT_TIMEOUT_MS = 3_600_000;
 export const CALLGRAPH_BUILD_WAIT_MS = 30_000;
 
 /**
- * 本扩展替用户注入 embedding 密钥时使用的固定变量名。仅当用户只配了
- * `semantic.api_key`（值）而没配 `semantic.api_key_env`（变量名）时生效。
+ * 本扩展替用户注入 embedding 密钥时使用的固定变量名。仅当提供了密钥值
+ * （`~/.pi/agent/aft.json` 的 `semantic.api_key`，见 config.ts loadAftCredentials）
+ * 而用户没配 `semantic.api_key_env`（变量名）时生效。
  */
 export const SEMANTIC_API_KEY_ENV = "AFT_SEMANTIC_API_KEY";
 
