@@ -10,7 +10,8 @@
  *
  * 项目根是**会话工作目录**（`session_start` 的 `ctx.cwd`），不是 pi 进程的启动
  * 目录：引擎按项目根建索引与调用图存储，用错会把用户家目录当项目根并自动关闭这
- * 些能力。扩展自己只读用户级 aft.jsonc（路径与会话目录无关），项目级 aft.jsonc
+ * 些能力。扩展自己只读用户级 aft.jsonc（路径与会话目录无关）与扩展自有凭据文件
+ * `~/.pi/agent/aft.json`（密钥值，永不作为 config tier 传给引擎），项目级 aft.jsonc
  * 由 bridge 按项目根自行读取。
  *
  * bridge 状态（日志 + 常驻 aft 子进程）的生命周期跟 session 走：session_start
@@ -30,7 +31,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { ToolBus } from "../lib/tool-bus.js";
 import { registerToolsOnSessionStart } from "../lib/tool-registration.js";
 import { createAftState, findBinary, resolveSessionId, shutdownAftPool } from "./bridge.js";
-import { loadAftConfig } from "./config.js";
+import { loadAftConfig, loadAftCredentials } from "./config.js";
 import {
   type AftToolContext,
   registerCallgraphTool,
@@ -69,6 +70,18 @@ export function createAftTools(pi: ExtensionAPI): {
       return;
     }
 
+    // aft.jsonc 里的字面量密钥是历史配置：新版 aft 引擎 configure 时直接拒绝，
+    // 不告警的话用户只会看到每个工具调用报 configure rejected。
+    if (cfg.semanticApiKeyLegacy) {
+      ctx.ui.notify(
+        "aft.jsonc still sets semantic.api_key: the AFT engine now rejects literal API keys " +
+          "at configure time, so every aft tool call fails until it is removed. Move the value " +
+          "to ~/.pi/agent/aft.json (semantic.api_key) or the environment variable named by " +
+          "semantic.api_key_env.",
+        "warning",
+      );
+    }
+
     const binaryPath = await findBinary();
     if (!binaryPath) {
       ctx.ui.notify(
@@ -88,6 +101,13 @@ export function createAftTools(pi: ExtensionAPI): {
       );
     }
 
+    // 密钥值来自扩展自有凭据文件，合并进 remote 后交给 bridge 注入环境变量。
+    const credentials = await loadAftCredentials();
+    const semanticRemote = cfg.semanticRemote && {
+      ...cfg.semanticRemote,
+      apiKey: credentials.apiKey,
+    };
+
     // 先注册工具再建 bridge 状态：状态构建失败（如 bridge 起不来）时工具仍然
     // 可见，错误按原样浮出给用户，而不是变成「工具消失」。
     registerOutlineTool(bus, toolCtx);
@@ -97,7 +117,7 @@ export function createAftTools(pi: ExtensionAPI): {
       registerSearchTool(bus, toolCtx);
     }
 
-    state = await createAftState(ctx.cwd, resolveSessionId(ctx), binaryPath, cfg.semanticRemote);
+    state = await createAftState(ctx.cwd, resolveSessionId(ctx), binaryPath, semanticRemote);
   }
 
   // 释放当前 session 的 bridge 状态。session_shutdown 是 pi 的正常生命周期；

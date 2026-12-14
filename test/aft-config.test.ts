@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { loadAftConfig } from "../src/aft/config.js";
+import { loadAftConfig, loadAftCredentials } from "../src/aft/config.js";
 
 describe("loadAftConfig", () => {
   const dir = mkdtempSync(join(tmpdir(), "aft-config-test-"));
@@ -23,6 +23,7 @@ describe("loadAftConfig", () => {
       enabled: true,
       semanticIndex: true,
       semanticIndexExplicit: false,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -33,6 +34,7 @@ describe("loadAftConfig", () => {
       enabled: false,
       semanticIndex: false,
       semanticIndexExplicit: true,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -43,6 +45,7 @@ describe("loadAftConfig", () => {
       enabled: true,
       semanticIndex: false,
       semanticIndexExplicit: true,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -80,12 +83,26 @@ describe("loadAftConfig", () => {
     });
   });
 
-  it("reads an inline api key value for the extension to inject", () => {
+  it("does not read an inline api key and flags it as legacy", () => {
     const file = written(
       "api-key.jsonc",
       '{ "semantic": { "backend": "openai_compatible", "base_url": "https://gw.internal/v1", "api_key": "  sk-test  " } }',
     );
-    expect(loadAftConfig(file).semanticRemote).toMatchObject({ apiKey: "sk-test" });
+    expect(loadAftConfig(file).semanticRemote).toEqual({
+      backend: "openai_compatible",
+      baseUrl: "https://gw.internal/v1",
+      apiKeyEnv: undefined,
+      apiKey: undefined,
+    });
+    expect(loadAftConfig(file).semanticApiKeyLegacy).toBe(true);
+  });
+
+  it("does not flag a blank api_key as legacy", () => {
+    const file = written(
+      "blank-api-key.jsonc",
+      '{ "semantic": { "backend": "openai_compatible", "base_url": "https://gw.internal/v1", "api_key": "  " } }',
+    );
+    expect(loadAftConfig(file).semanticApiKeyLegacy).toBe(false);
   });
 
   it("keeps a user-specified key variable name", () => {
@@ -136,6 +153,7 @@ describe("loadAftConfig", () => {
       enabled: false,
       semanticIndex: false,
       semanticIndexExplicit: true,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -149,6 +167,7 @@ describe("loadAftConfig", () => {
       enabled: true,
       semanticIndex: true,
       semanticIndexExplicit: true,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -159,6 +178,7 @@ describe("loadAftConfig", () => {
       enabled: true,
       semanticIndex: true,
       semanticIndexExplicit: true,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -172,6 +192,7 @@ describe("loadAftConfig", () => {
       enabled: true,
       semanticIndex: true,
       semanticIndexExplicit: false,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -188,6 +209,7 @@ describe("loadAftConfig", () => {
       enabled: true,
       semanticIndex: true,
       semanticIndexExplicit: false,
+      semanticApiKeyLegacy: false,
       semanticRemote: undefined,
     });
   });
@@ -195,5 +217,49 @@ describe("loadAftConfig", () => {
   it("falls back to defaults when semantic is not an object", () => {
     const file = written("semantic-string.jsonc", '{ "semantic": "openai_compatible" }');
     expect(loadAftConfig(file).semanticRemote).toBeUndefined();
+  });
+});
+
+describe("loadAftCredentials", () => {
+  const dir = mkdtempSync(join(tmpdir(), "aft-credentials-test-"));
+  const written = (name: string, content: string) => {
+    const file = join(dir, name);
+    writeFileSync(file, content);
+    return file;
+  };
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reads and trims the api key", async () => {
+    const file = written("ok.json", '{ "semantic": { "api_key": "  sk-test  " } }');
+    await expect(loadAftCredentials(file)).resolves.toEqual({ apiKey: "sk-test" });
+  });
+
+  it("returns no key when the file is missing", async () => {
+    await expect(loadAftCredentials(join(dir, "missing.json"))).resolves.toEqual({
+      apiKey: undefined,
+    });
+  });
+
+  it("returns no key on invalid JSON", async () => {
+    const file = written("broken.json", "{ not json");
+    await expect(loadAftCredentials(file)).resolves.toEqual({ apiKey: undefined });
+  });
+
+  it("returns no key when the shape does not match", async () => {
+    const file = written("bad-shape.json", '{ "semantic": { "api_key": 123 } }');
+    await expect(loadAftCredentials(file)).resolves.toEqual({ apiKey: undefined });
+  });
+
+  it("returns no key when semantic is not an object", async () => {
+    const file = written("semantic-string.json", '{ "semantic": "sk-test" }');
+    await expect(loadAftCredentials(file)).resolves.toEqual({ apiKey: undefined });
+  });
+
+  it("returns no key when semantic is absent", async () => {
+    const file = written("empty.json", "{}");
+    await expect(loadAftCredentials(file)).resolves.toEqual({ apiKey: undefined });
   });
 });

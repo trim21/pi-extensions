@@ -15,10 +15,16 @@ vi.mock("../src/aft/bridge.js", () => ({
 
 vi.mock("../src/aft/config.js", () => ({
   loadAftConfig: vi.fn(),
+  loadAftCredentials: vi.fn(),
 }));
 
 import { createAftState, findBinary } from "../src/aft/bridge.js";
-import { type AftReadConfig, loadAftConfig, type SemanticRemote } from "../src/aft/config.js";
+import {
+  type AftReadConfig,
+  loadAftConfig,
+  loadAftCredentials,
+  type SemanticRemote,
+} from "../src/aft/config.js";
 import aftExtension from "../src/aft/index.js";
 
 /** 不属于模型面的引擎能力：回滚、OS 级文件操作与巡检。 */
@@ -54,7 +60,11 @@ const SESSION_CWD = "/work/session-project";
 
 async function registerWith(
   config: Partial<AftReadConfig>,
-  options?: { poolError?: Error; binary?: string | null },
+  options?: {
+    poolError?: Error;
+    binary?: string | null;
+    credentials?: { apiKey: string | undefined };
+  },
 ): Promise<Surface> {
   const binary = options?.binary === undefined ? RESOLVED_BINARY : options.binary;
   vi.mocked(findBinary).mockResolvedValue(binary as unknown as string);
@@ -62,9 +72,11 @@ async function registerWith(
     enabled: true,
     semanticIndex: true,
     semanticIndexExplicit: false,
+    semanticApiKeyLegacy: false,
     semanticRemote: undefined,
     ...config,
   });
+  vi.mocked(loadAftCredentials).mockResolvedValue(options?.credentials ?? { apiKey: undefined });
   if (options?.poolError) {
     vi.mocked(createAftState).mockRejectedValue(options.poolError);
   } else {
@@ -121,6 +133,7 @@ describe("aft tool surface", () => {
     vi.mocked(createAftState).mockReset();
     vi.mocked(findBinary).mockReset();
     vi.mocked(loadAftConfig).mockReset();
+    vi.mocked(loadAftCredentials).mockReset();
     // 扩展会往 process 挂 beforeExit 兜底关闭 bridge；本文件只测注册决策，
     // 逐个用例真挂会撑爆默认 10 个 listener 上限。
     vi.spyOn(process, "once").mockImplementation(() => process);
@@ -185,6 +198,28 @@ describe("aft tool surface", () => {
       RESOLVED_BINARY,
       undefined,
     );
+  });
+
+  it("warns when aft.jsonc still carries a legacy literal api key", async () => {
+    const { notices, names } = await registerWith({ semanticApiKeyLegacy: true });
+    expect(names).toContain("aft_outline");
+    expect(notices.join("\n")).toContain("~/.pi/agent/aft.json");
+  });
+
+  it("passes the credentials-file api key into the bridge remote", async () => {
+    await registerWith({ semanticRemote: REMOTE }, { credentials: { apiKey: "sk-cred" } });
+    expect(createAftState).toHaveBeenCalledWith(SESSION_CWD, "session-test", RESOLVED_BINARY, {
+      ...REMOTE,
+      apiKey: "sk-cred",
+    });
+  });
+
+  it("keeps the remote untouched when the credentials file has no key", async () => {
+    await registerWith({ semanticRemote: REMOTE });
+    expect(createAftState).toHaveBeenCalledWith(SESSION_CWD, "session-test", RESOLVED_BINARY, {
+      ...REMOTE,
+      apiKey: undefined,
+    });
   });
 
   it.each(NEVER_REGISTERED)("never registers %s", async (name) => {
