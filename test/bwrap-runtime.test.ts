@@ -564,10 +564,8 @@ describe("BwrapRuntime", () => {
       // 沙箱作用域由提醒块说明：不再附失败时的状态块（会再提示 dangerouslyDisableSandbox）
       expect(result.sandboxHint).toBeUndefined();
       expect(result.sandboxReminder).toMatchInlineSnapshot(`
-        "<system-reminder>
-        The user chose to run this command in the sandbox instead of approving unsandboxed execution.
-        Reconsider whether this command needs full permissions before requesting them again.
-        </system-reminder>"
+        "Warning: The user chose to run this command in the sandbox instead of approving unsandboxed execution.
+        Reconsider whether this command needs full permissions before requesting them again."
       `);
     });
 
@@ -1242,19 +1240,15 @@ describe("describeSandbox", () => {
 
   it("reports the default write boundary: / read-only, /tmp/ and ./ writable, ./.git/ read-only", () => {
     expect(render({})).toMatchInlineSnapshot(`
-      "<system-reminder>
-      This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task.
-      </system-reminder>"
+      "Warning: This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
+      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
     `);
   });
 
   it("reports read-only mode as a read-only filesystem", () => {
     expect(render({ fs: { ...baseConfig.fs, mode: "readonly" } })).toMatchInlineSnapshot(`
-      "<system-reminder>
-      This command ran in a sandbox: the filesystem is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task.
-      </system-reminder>"
+      "Warning: This command ran in a sandbox: the filesystem is read-only; network access is off.
+      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
     `);
   });
 
@@ -1297,10 +1291,8 @@ describe("describeSandbox", () => {
         },
       }),
     ).toMatchInlineSnapshot(`
-      "<system-reminder>
-      This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task.
-      </system-reminder>"
+      "Warning: This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
+      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
     `);
   });
 

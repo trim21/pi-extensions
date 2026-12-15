@@ -389,7 +389,6 @@ const SANDBOX_ESCAPE_HATCH =
 /**
  * 命令失败时作为独立信息块附上的沙箱状态：默认写边界 + 网络层级，以及在沙盒外重跑的手段。
  * 写边界只说沙箱布局（不展开用户配置的可写路径），网络只说层级（不列白名单域名）。
- * 整块包在 `<system-reminder>` 里，与其它系统注入的提示同一形态，模型不会把它当成命令输出。
  * 命令没经沙箱（fs 与 network 均 allow-all、审批通过的全权限、Windows）时返回 undefined：
  * 没有沙箱就没什么可提示的。
  */
@@ -402,11 +401,9 @@ export function describeSandbox(
     return undefined;
   }
   return [
-    "<system-reminder>",
-    `This command ran in a sandbox: ${describeLimits(resolved)}.`,
+    `Warning: This command ran in a sandbox: ${describeLimits(resolved)}.`,
     // 固定沙箱的提权请求会被直接拒绝，再提示 escape hatch 只会诱导无效请求
     ...(fixed ? [] : [SANDBOX_ESCAPE_HATCH]),
-    "</system-reminder>",
   ].join("\n");
 }
 
@@ -418,10 +415,8 @@ export function describeSandbox(
  * 诱导重复请求。
  */
 const SANDBOX_CHOICE_REMINDER = [
-  "<system-reminder>",
-  "The user chose to run this command in the sandbox instead of approving unsandboxed execution.",
+  "Warning: The user chose to run this command in the sandbox instead of approving unsandboxed execution.",
   "Reconsider whether this command needs full permissions before requesting them again.",
-  "</system-reminder>",
 ].join("\n");
 
 /** 失败结果里附加的沙箱状态块；未沙箱执行（hint 为 undefined）时没有这一块。 */

@@ -375,11 +375,11 @@ describe("Read, Edit, and Write", () => {
 
   it("uses Claude Code warning wording for empty and out-of-range reads", () => {
     expect(formatReadOutput("")).toEqual({
-      text: "<system-reminder>Warning: the file exists but the contents are empty.</system-reminder>",
+      text: "Warning: the file exists but the contents are empty.",
       totalLines: 0,
     });
     expect(formatReadOutput("one\n", 5, 1)).toEqual({
-      text: "<system-reminder>Warning: the file exists but is shorter than the provided offset (5). The file has 2 lines.</system-reminder>",
+      text: "Warning: the file exists but is shorter than the provided offset (5). The file has 2 lines.",
       totalLines: 2,
     });
   });
@@ -1459,9 +1459,7 @@ describe("Bash", () => {
       { command: "sleep 1", timeout: 20 },
       context(process.cwd()),
     );
-    expect(result.content[0].text).toBe(
-      "<system-reminder>\nCommand timed out after 20 milliseconds\n</system-reminder>",
-    );
+    expect(result.content[0].text).toBe("Warning: Command timed out after 20 milliseconds");
   });
 
   it("force-stops commands that ignore SIGTERM", async () => {
@@ -1470,7 +1468,7 @@ describe("Bash", () => {
       { command: "trap '' TERM; while :; do sleep 1; done", timeout: 20 },
       context(process.cwd()),
     );
-    expect(result.content[0].text).toContain("Command timed out after 20 milliseconds");
+    expect(result.content[0].text).toContain("Warning: Command timed out after 20 milliseconds");
   });
 
   it("includes partial output before the timeout message", async () => {
@@ -1481,7 +1479,7 @@ describe("Bash", () => {
       context(process.cwd()),
     );
     expect(result.content[0].text).toBe(
-      "partial\n\n<system-reminder>\nCommand timed out after 500 milliseconds\n</system-reminder>",
+      "partial\n\nWarning: Command timed out after 500 milliseconds",
     );
     expect(result.details).toBeUndefined();
     expect(result.structuredResult).toEqual({
@@ -1502,7 +1500,7 @@ describe("Bash", () => {
     controller.abort();
     const result = await promise;
     expect(result.content[0].text).toMatch(
-      /^partial\n\n<system-reminder>\nCommand aborted by user after \d+\.\d seconds\n<\/system-reminder>$/,
+      /^partial\n\nWarning: Command aborted by user after \d+\.\d seconds$/,
     );
     expect(result.structuredResult).toEqual({
       ok: true,
@@ -1594,7 +1592,7 @@ describe("Bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "partial\n\n<system-reminder>\nCommand timed out after 20 milliseconds\n</system-reminder>",
+      "partial\n\nWarning: Command timed out after 20 milliseconds",
       "user sandbox reminder",
     ]);
   });
