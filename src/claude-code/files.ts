@@ -156,13 +156,13 @@ export function formatReadOutput(
   const totalLines = lines.length;
   if (totalLines === 0) {
     return {
-      text: "<system-reminder>Warning: the file exists but the contents are empty.</system-reminder>",
+      text: "Warning: the file exists but the contents are empty.",
       totalLines,
     };
   }
   if (offset > totalLines) {
     return {
-      text: `<system-reminder>Warning: the file exists but is shorter than the provided offset (${offset}). The file has ${totalLines} lines.</system-reminder>`,
+      text: `Warning: the file exists but is shorter than the provided offset (${offset}). The file has ${totalLines} lines.`,
       totalLines,
     };
   }

@@ -206,7 +206,7 @@ describe("opencode bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "partial\n\n<system-reminder>\nCommand exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.\n</system-reminder>",
+      "partial\n\nWarning: Command exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.",
       "sandbox status",
     ]);
   });
@@ -232,7 +232,7 @@ describe("opencode bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "partial\n\n<system-reminder>\nCommand exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.\n</system-reminder>",
+      "partial\n\nWarning: Command exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.",
       "user sandbox reminder",
     ]);
   });
@@ -247,7 +247,7 @@ describe("opencode bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "<system-reminder>\nCommand exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.\n</system-reminder>",
+      "Warning: Command exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.",
     ]);
     expect(result.details).toEqual({ timeout: true });
   });
@@ -263,7 +263,7 @@ describe("opencode bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "partial\n\n<system-reminder>\nCommand exceeded timeout of 500 ms. Retry with a larger timeout if the command is expected to take longer.\n</system-reminder>",
+      "partial\n\nWarning: Command exceeded timeout of 500 ms. Retry with a larger timeout if the command is expected to take longer.",
     ]);
     expect(result.details).toEqual({ timeout: true });
   });
@@ -283,9 +283,7 @@ describe("opencode bash", () => {
     controller.abort();
     const result = await promise;
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      expect.stringMatching(
-        /^partial\n\n<system-reminder>\nCommand aborted by user after \d+\.\d seconds\n<\/system-reminder>$/,
-      ),
+      expect.stringMatching(/^partial\n\nWarning: Command aborted by user after \d+\.\d seconds$/),
     ]);
     expect(result.details).toEqual({});
   });
