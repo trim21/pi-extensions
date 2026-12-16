@@ -3,16 +3,15 @@
   "extends": [
     "local>trim21/renovate-config",
     "local>trim21/renovate-config:js",
-    "local>trim21/renovate-config:app",
     "local>trim21/renovate-config:monthly"
   ],
   "labels": ["dependencies", "ci:auto-merge"],
   "rebaseWhen": "conflicted",
   "packageRules": [
     {
-      "description": "仓库发布到 npm，依赖范围留给下游解析，只 pin devDependencies",
-      "matchDepTypes": ["dependencies", "optionalDependencies", "peerDependencies"],
-      "rangeStrategy": "auto"
+      "description": "仓库发布到 npm，只 pin devDependencies，dependencies 保持 semver range",
+      "matchDepTypes": ["devDependencies"],
+      "rangeStrategy": "pin"
     },
     {
       "matchPackageNames": ["typebox"],
