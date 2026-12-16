@@ -197,9 +197,7 @@ describe("callNamer", () => {
 
   it("reports empty model output", async () => {
     const registry = namerRegistry([]);
-    await expect(callNamer(registry as never, {} as Model<Api>, "p", 20)).rejects.toThrow(
-      /未返回内容/,
-    );
+    await expect(callNamer(registry, {} as Model<Api>, "p", 20)).rejects.toThrow(/未返回内容/);
   });
 
   it("ignores thinking blocks and only uses text content", async () => {
