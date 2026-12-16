@@ -181,11 +181,7 @@ export function registerShellTools(bus: ToolBus, pi: ExtensionAPI, runtime: Bwra
             const status = `Warning: Command timed out after ${timeout} milliseconds`;
             const full = text ? `${text}\n\n${status}` : status;
             return {
-              content: [
-                { type: "text" as const, text: full },
-                ...sandboxHintBlock(error.sandboxHint),
-                ...sandboxHintBlock(error.sandboxReminder),
-              ],
+              content: [{ type: "text" as const, text: full }],
               details: undefined,
               structuredResult: {
                 ok: true as const,

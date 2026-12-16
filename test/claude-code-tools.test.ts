@@ -1573,14 +1573,14 @@ describe("Bash", () => {
     ]);
   });
 
-  it("appends the user sandbox reminder after a timeout", async () => {
+  it("does not append sandbox hint or reminder after a timeout", async () => {
     const runtime = createBwrapRuntime();
     vi.spyOn(runtime, "execute").mockRejectedValue(
       new BashInterruptedError(
         "timeout",
         "still here",
         { output: "partial", truncation: { truncated: false } as never },
-        undefined,
+        "sandbox status",
         20,
         new Error("timed out"),
         "user sandbox reminder",
@@ -1593,7 +1593,6 @@ describe("Bash", () => {
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
       "partial\n\nWarning: Command timed out after 20 milliseconds",
-      "user sandbox reminder",
     ]);
   });
 
