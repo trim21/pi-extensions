@@ -160,10 +160,7 @@ export function registerShellTools(bus: ToolBus, pi: ExtensionAPI, runtime: Bwra
               // 不含审批弹窗等 UI 交互
               const status = `Warning: Command aborted by user after ${formatElapsedSeconds(error.elapsedMs)}`;
               return {
-                content: [
-                  { type: "text" as const, text: text ? `${text}\n\n${status}` : status },
-                  ...sandboxHintBlock(error.sandboxReminder),
-                ],
+                content: [{ type: "text" as const, text: text ? `${text}\n\n${status}` : status }],
                 details: undefined,
                 structuredResult: {
                   ok: true as const,
