@@ -186,7 +186,7 @@ describe("opencode bash", () => {
     ]);
   });
 
-  it("appends the sandbox status when the command timed out inside the sandbox", async () => {
+  it("does not append sandbox hint or reminder when the command timed out", async () => {
     const { tool, runtime } = loadBashTool();
     vi.spyOn(runtime, "execute").mockRejectedValue(
       new BashInterruptedError(
@@ -194,31 +194,6 @@ describe("opencode bash", () => {
         "still here",
         { output: "partial", truncation: { truncated: false } as never },
         "sandbox status",
-        20,
-        new Error("timed out"),
-      ),
-    );
-    const result = await tool.execute(
-      "id",
-      { command: "x", timeout: 20 },
-      undefined,
-      undefined,
-      context(process.cwd()),
-    );
-    expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "partial\n\nWarning: Command exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.",
-      "sandbox status",
-    ]);
-  });
-
-  it("appends the user sandbox reminder after a timeout", async () => {
-    const { tool, runtime } = loadBashTool();
-    vi.spyOn(runtime, "execute").mockRejectedValue(
-      new BashInterruptedError(
-        "timeout",
-        "still here",
-        { output: "partial", truncation: { truncated: false } as never },
-        undefined,
         20,
         new Error("timed out"),
         "user sandbox reminder",
@@ -233,6 +208,31 @@ describe("opencode bash", () => {
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
       "partial\n\nWarning: Command exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.",
+    ]);
+  });
+
+  it("keeps the user sandbox reminder after an abort", async () => {
+    const { tool, runtime } = loadBashTool();
+    vi.spyOn(runtime, "execute").mockRejectedValue(
+      new BashInterruptedError(
+        "aborted",
+        "still here",
+        { output: "partial", truncation: { truncated: false } as never },
+        "sandbox status",
+        20,
+        new Error("aborted"),
+        "user sandbox reminder",
+      ),
+    );
+    const result = await tool.execute(
+      "id",
+      { command: "x", timeout: 5_000 },
+      undefined,
+      undefined,
+      context(process.cwd()),
+    );
+    expect(result.content.map((block: { text: string }) => block.text)).toEqual([
+      "partial\n\nWarning: Command aborted by user after 0.0 seconds",
       "user sandbox reminder",
     ]);
   });

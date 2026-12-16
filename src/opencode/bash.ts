@@ -145,12 +145,12 @@ export function registerBashTool(bus: ToolBus, pi: ExtensionAPI, runtime: BwrapR
                 : `Warning: Command aborted by user after ${formatElapsedSeconds(error.elapsedMs)}`;
             const full = text ? `${text}\n\n${status}` : status;
             // 对齐上游 opencode：超时与中断都不抛错，输出与状态文本一起返回；
-            // 超时可能是沙箱的网络限制导致的，附加沙箱状态（用户中断与沙箱无关）
+            // 超时不附沙箱状态或提权提醒（引导调大 timeout 而不是换非沙箱执行），
+            // 用户中断保留用户沙箱提醒
             return {
               content: [
                 { type: "text" as const, text: full },
-                ...sandboxHintBlock(error.kind === "timeout" ? error.sandboxHint : undefined),
-                ...sandboxHintBlock(error.sandboxReminder),
+                ...sandboxHintBlock(error.kind === "aborted" ? error.sandboxReminder : undefined),
               ],
               details: error.kind === "timeout" ? { timeout: true } : {},
               structuredResult: {
