@@ -308,6 +308,21 @@ describe("buildPromptSections", () => {
     expect(out.customPrompt).toContain(AFT_GUIDELINES);
   });
 
+  it("excludes prepareLoadout hiddenTools from the tool list and guidelines", () => {
+    const out = buildPromptSections(PROMPT_MD, {
+      cwd: "/tmp",
+      selectedTools: ["Read", "Bash"],
+      hiddenTools: ["Bash"],
+      toolSnippets: { Read: "Read files", Bash: "Run commands" },
+      toolGuidelines: { Read: ["use Read"], Bash: ["use Bash"] },
+    });
+
+    expect(out.customPrompt).toContain("- Read: Read files");
+    expect(out.customPrompt).not.toContain("- Bash: Run commands");
+    expect(out.customPrompt).toContain("use Read");
+    expect(out.customPrompt).not.toContain("use Bash");
+  });
+
   it("handles missing dynamic data gracefully", () => {
     vi.setSystemTime(new Date("2026-04-16T00:00:00Z"));
     const out = buildPromptSections(PROMPT_MD, { cwd: "/tmp" });

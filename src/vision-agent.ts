@@ -308,12 +308,9 @@ export function createVisionTools(): ToolModule | undefined {
     return undefined;
   }
   return {
-    register(bus, ctx) {
-      // 主模型支持视觉时图片由 pi 原生透传，本工具是多余的：可见性只由「注册与否」
-      // 决定（不改 pi 的 active 列表），判定在每个会话启动时做一次。
-      if (isMultimodal(ctx.model)) {
-        return;
-      }
+    register(bus) {
+      // 主模型支持视觉时图片由 pi 原生透传，本工具是多余的：定义常驻总线，按当前
+      // 模型动态决定是否可见，模型切换后自动恢复/隐藏。
       registerVisionTool(bus);
     },
   };
@@ -331,130 +328,133 @@ export default function visionAgent(pi: ExtensionAPI): void {
 }
 
 function registerVisionTool(bus: ToolBus): void {
-  bus.register({
-    name: TOOL_NAME,
-    label: "Describe Image",
-    description:
-      "调用视觉模型识别图片文件内容，返回详细文字描述（适用于当前主模型不支持视觉的情况；主模型支持视觉时会自动隐藏本工具）。" +
-      "参数：① path=本地图片路径（单个或数组，数组一次识别多张）；" +
-      "② prompt=可选的具体描述要求（如「图中验证码是什么」「逐字翻译图中的文字」），缺省时自动生成通用描述指令。" +
-      "聊天里粘贴的截图若当前模型不支持视觉，先用 write 工具存成文件再传 path。",
-    promptSnippet: "调用视觉模型识别图片文件（可一次多张）",
-    parameters: z.object({
-      path: z
-        .union([
-          z.string().describe("本地图片路径，如 /path/to/screenshot.png。"),
-          z.array(z.string().describe("多个本地图片路径，一次识别多张。")),
-        ])
-        .optional(),
-      prompt: z
-        .string()
-        .describe(
-          "可选：具体的描述要求，如「图中验证码是什么」「逐字翻译图中的文字」。缺省时自动生成通用描述指令。",
-        )
-        .optional(),
-    }),
+  bus.register(
+    {
+      name: TOOL_NAME,
+      label: "Describe Image",
+      description:
+        "调用视觉模型识别图片文件内容，返回详细文字描述（适用于当前主模型不支持视觉的情况；主模型支持视觉时会自动隐藏本工具）。" +
+        "参数：① path=本地图片路径（单个或数组，数组一次识别多张）；" +
+        "② prompt=可选的具体描述要求（如「图中验证码是什么」「逐字翻译图中的文字」），缺省时自动生成通用描述指令。" +
+        "聊天里粘贴的截图若当前模型不支持视觉，先用 write 工具存成文件再传 path。",
+      promptSnippet: "调用视觉模型识别图片文件（可一次多张）",
+      parameters: z.object({
+        path: z
+          .union([
+            z.string().describe("本地图片路径，如 /path/to/screenshot.png。"),
+            z.array(z.string().describe("多个本地图片路径，一次识别多张。")),
+          ])
+          .optional(),
+        prompt: z
+          .string()
+          .describe(
+            "可选：具体的描述要求，如「图中验证码是什么」「逐字翻译图中的文字」。缺省时自动生成通用描述指令。",
+          )
+          .optional(),
+      }),
 
-    async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      try {
-        const paths = resolveImagePaths({ path: params.path });
-        if (paths.length === 0) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: "需要提供 path（本地图片路径，单个或数组，数组一次识别多张）。",
-              },
-            ],
-            details: { error: "no image path provided" },
-          };
-        }
+      async execute(_toolCallId, params, signal, onUpdate, ctx) {
+        try {
+          const paths = resolveImagePaths({ path: params.path });
+          if (paths.length === 0) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: "需要提供 path（本地图片路径，单个或数组，数组一次识别多张）。",
+                },
+              ],
+              details: { error: "no image path provided" },
+            };
+          }
 
-        const visionConfig = loadVisionConfig();
-        if (!visionConfig?.model) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: `未配置视觉模型。请在 ${SETTINGS_PATH} 添加 visionConfig，例如: { "provider": "axonhub", "model": "mimo-v2.5" }`,
-              },
-            ],
-            details: { error: "visionConfig not configured" },
-          };
-        }
+          const visionConfig = loadVisionConfig();
+          if (!visionConfig?.model) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: `未配置视觉模型。请在 ${SETTINGS_PATH} 添加 visionConfig，例如: { "provider": "axonhub", "model": "mimo-v2.5" }`,
+                },
+              ],
+              details: { error: "visionConfig not configured" },
+            };
+          }
 
-        const providerName = visionConfig.provider ?? "default";
-        const model = ctx.modelRegistry.find(providerName, visionConfig.model);
-        if (!model) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: `在模型注册表中找不到视觉模型「${providerName}/${visionConfig.model}」。请检查 models.json 是否配置了该 provider 与该模型。`,
-              },
-            ],
-            details: { error: `model not found: ${providerName}/${visionConfig.model}` },
-          };
-        }
+          const providerName = visionConfig.provider ?? "default";
+          const model = ctx.modelRegistry.find(providerName, visionConfig.model);
+          if (!model) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: `在模型注册表中找不到视觉模型「${providerName}/${visionConfig.model}」。请检查 models.json 是否配置了该 provider 与该模型。`,
+                },
+              ],
+              details: { error: `model not found: ${providerName}/${visionConfig.model}` },
+            };
+          }
 
-        const prompt = buildPrompt(params.prompt, paths.length);
-        // 把发给视觉模型的 prompt 实时透传给主会话，识别要求对主模型可见
-        onUpdate?.({
-          content: [{ type: "text", text: `视觉识别 prompt: ${prompt}` }],
-          details: { prompt },
-        });
+          const prompt = buildPrompt(params.prompt, paths.length);
+          // 把发给视觉模型的 prompt 实时透传给主会话，识别要求对主模型可见
+          onUpdate?.({
+            content: [{ type: "text", text: `视觉识别 prompt: ${prompt}` }],
+            details: { prompt },
+          });
 
-        const description = await callVision(
-          ctx.modelRegistry,
-          model,
-          paths,
-          prompt,
-          signal ?? ctx.signal,
-        );
-        const markdown = buildPendantMarkdown({
-          paths,
-          prompt,
-          description,
-          provider: providerName,
-          model: visionConfig.model,
-        });
-        return {
-          content: [{ type: "text", text: description }],
-          details: {
+          const description = await callVision(
+            ctx.modelRegistry,
+            model,
+            paths,
+            prompt,
+            signal ?? ctx.signal,
+          );
+          const markdown = buildPendantMarkdown({
+            paths,
+            prompt,
+            description,
             provider: providerName,
             model: visionConfig.model,
-            prompt,
-            output: description,
-            paths,
-            count: paths.length,
-            pendant: {
-              markdown,
-            } satisfies ToolPendant,
-          },
-        };
-      } catch (error) {
-        // 用户主动取消不是失败，不该以 isError 污染对话历史
-        if (error instanceof VisionAbortError) {
+          });
           return {
-            content: [{ type: "text", text: "图片识别已取消。" }],
-            details: { cancelled: true },
+            content: [{ type: "text", text: description }],
+            details: {
+              provider: providerName,
+              model: visionConfig.model,
+              prompt,
+              output: description,
+              paths,
+              count: paths.length,
+              pendant: {
+                markdown,
+              } satisfies ToolPendant,
+            },
+          };
+        } catch (error) {
+          // 用户主动取消不是失败，不该以 isError 污染对话历史
+          if (error instanceof VisionAbortError) {
+            return {
+              content: [{ type: "text", text: "图片识别已取消。" }],
+              details: { cancelled: true },
+            };
+          }
+          const message = error instanceof Error ? error.message : String(error);
+          return {
+            isError: true,
+            content: [{ type: "text", text: `识别失败: ${message}` }],
+            details: {
+              error: message,
+              pendant: {
+                markdown: `## 图片识别失败\n\n${message}`,
+              } satisfies ToolPendant,
+            },
           };
         }
-        const message = error instanceof Error ? error.message : String(error);
-        return {
-          isError: true,
-          content: [{ type: "text", text: `识别失败: ${message}` }],
-          details: {
-            error: message,
-            pendant: {
-              markdown: `## 图片识别失败\n\n${message}`,
-            } satisfies ToolPendant,
-          },
-        };
-      }
+      },
     },
-  });
+    { isAvailable: (model) => !isMultimodal(model) },
+  );
 }

@@ -19,8 +19,8 @@
  * `provider/model` 两种写法。带 `models` 的条目只在当前模型命中时才参与判定。
  * 非法字段/条目被忽略并产出警告，不影响其余配置生效。
  *
- * `codemodeOnlyTools` 只表示曝光方式：命中它的工具由总线决定是否按 codemode-only
- * 注册（还要看工具有没有声明 `structuredSchema`，见 `tool-bus.ts`）。
+ * `codemodeOnlyTools` 只表示曝光方式：命中它的工具由总线按当前模型决定是否按
+ * codemode-only 隐藏（还要看工具有没有声明 `structuredSchema`，见 `tool-bus.ts`）。
  *
  * `fileIoReadTracking` 只控制文件 IO 工具集的 read-before-write 记账（已读快照、
  * 读后未变校验、`details.reads` 回放），不影响 `fileIo` / `fileIoByModel` 选哪套

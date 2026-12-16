@@ -458,52 +458,72 @@ describe("tool registration", () => {
     }
   });
 
-  it("registers for text-only models and stays unregistered for multimodal models", async () => {
+  it("keeps describe_image registered and hides it on multimodal models via prepareLoadout", async () => {
     const { visionAgent, tempHome } = await loadVisionAgentWithHome(CONFIGURED);
     try {
-      const registerWith = (model: FakeModel): string[] => {
-        const registered: string[] = [];
+      const registerWith = (model: FakeModel) => {
+        let tool:
+          | {
+              name: string;
+              prepareLoadout?: (loadout: unknown) => { hiddenDeclarations?: string[] } | undefined;
+            }
+          | undefined;
         visionAgent(
           loadPi(
             {
-              registerTool: (def: { name: string }) => {
-                registered.push(def.name);
+              registerTool: (def: typeof tool) => {
+                tool = def;
               },
             },
             model,
           ),
         );
-        return registered;
+        return {
+          registered: tool ? [tool.name] : [],
+          hidden: tool?.prepareLoadout?.({})?.hiddenDeclarations ?? [],
+        };
       };
 
-      expect(registerWith({ id: "gpt-4o", input: ["text", "image"] })).toEqual([]);
-      expect(registerWith({ id: "deepseek-v4-flash", input: ["text"] })).toEqual([TOOL_NAME]);
+      const multimodal = registerWith({ id: "gpt-4o", input: ["text", "image"] });
+      expect(multimodal.registered).toEqual([TOOL_NAME]);
+      expect(multimodal.hidden).toEqual([TOOL_NAME]);
+
+      const textOnly = registerWith({ id: "deepseek-v4-flash", input: ["text"] });
+      expect(textOnly.registered).toEqual([TOOL_NAME]);
+      expect(textOnly.hidden).toEqual([]);
     } finally {
       vi.resetModules();
       rmSync(tempHome, { recursive: true, force: true });
     }
   });
 
-  it("decides on the session model when the entry registers the module", async () => {
+  it("registers describe_image with a model-based availability predicate", async () => {
     const { createVisionTools, tempHome } = await loadVisionAgentWithHome(CONFIGURED);
     try {
       const tools = createVisionTools();
       expect(tools).toBeDefined();
 
-      const registered: string[] = [];
+      const calls: {
+        name: string;
+        isAvailable?: (model: { input?: readonly string[] } | undefined) => boolean;
+      }[] = [];
       const bus = {
-        register: (def: { name: string }) => {
-          registered.push(def.name);
+        register: (
+          def: { name: string },
+          options?: { isAvailable?: (model: { input?: readonly string[] } | undefined) => boolean },
+        ) => {
+          calls.push({ name: def.name, isAvailable: options?.isAvailable });
         },
       } as unknown as ToolBus;
-      const ctxFor = (model: FakeModel): ExtensionContext =>
-        ({ model, ui: { notify: () => false } }) as unknown as ExtensionContext;
+      const ctx = {
+        model: { id: "ignored" },
+        ui: { notify: () => false },
+      } as unknown as ExtensionContext;
 
-      tools?.register(bus, ctxFor({ id: "gpt-4o", input: ["text", "image"] }));
-      expect(registered).toEqual([]);
-
-      tools?.register(bus, ctxFor({ id: "deepseek-v4-flash", input: ["text"] }));
-      expect(registered).toEqual([TOOL_NAME]);
+      tools?.register(bus, ctx);
+      expect(calls.map((call) => call.name)).toEqual([TOOL_NAME]);
+      expect(calls[0]?.isAvailable?.({ input: ["text", "image"] })).toBe(false);
+      expect(calls[0]?.isAvailable?.({ input: ["text"] })).toBe(true);
     } finally {
       vi.resetModules();
       rmSync(tempHome, { recursive: true, force: true });

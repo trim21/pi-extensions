@@ -81,6 +81,10 @@ function createFakePi(): { registered: Map<string, ToolDefinition>; pi: never } 
   };
 }
 
+function hiddenOf(tool: ToolDefinition | undefined): string[] {
+  return [...(tool?.prepareLoadout?.({} as never)?.hiddenDeclarations ?? [])];
+}
+
 describe("tool bus 注册", () => {
   it("注册通过的工具进入 pi 与总线", () => {
     const { pi, registered } = createFakePi();
@@ -94,25 +98,37 @@ describe("tool bus 注册", () => {
     expect(bus.get("missing")).toBeUndefined();
   });
 
-  it("被禁用的工具不注册，但仍算已声明", () => {
+  it("被禁用的工具仍保留定义，但当前不可用且被隐藏", () => {
+    let disabled = true;
     const { pi, registered } = createFakePi();
-    const bus = createToolBus(pi, { isDisabled: (name) => name === "echo" });
+    const bus = createToolBus(pi, {
+      isDisabled: (name) => disabled && name === "echo",
+    });
 
-    expect(bus.register(echoTool())).toBe(false);
-    expect(registered.size).toBe(0);
+    expect(bus.register(echoTool())).toBe(true);
+    expect(registered.has("echo")).toBe(true);
+    expect(hiddenOf(registered.get("echo"))).toEqual(["echo"]);
     expect(bus.list()).toEqual([]);
+    expect(bus.get("echo")).toBeUndefined();
     expect(bus.declaredNames()).toEqual(["echo"]);
+
+    disabled = false;
+    expect(hiddenOf(registered.get("echo"))).toEqual([]);
+    expect(bus.list().map((item) => item.name)).toEqual(["echo"]);
+    expect(bus.get("echo")?.name).toBe("echo");
   });
 
-  it("codemode-only 工具只留在总线，不交给 pi", () => {
+  it("codemode-only 工具仍交给 pi 但声明被隐藏，总线侧标记为 codemode-only", () => {
     const { pi, registered } = createFakePi();
     const bus = createToolBus(pi, { isCodemodeOnly: (name) => name === "echo" });
     const tool = structuredEcho();
 
     expect(bus.register(tool)).toBe(true);
-    expect(registered.has("echo")).toBe(false);
+    expect(registered.has("echo")).toBe(true);
+    expect(hiddenOf(registered.get("echo"))).toEqual(["echo"]);
     expect(bus.list().map((item) => item.name)).toEqual(["echo"]);
-    expect(bus.get("echo")?.codemodeOnly).toBe(true);
+    expect(bus.get("echo")).toBe(tool);
+    expect(bus.isCodemodeOnly("echo")).toBe(true);
     expect(bus.diagnostics()).toEqual([]);
   });
 
@@ -122,23 +138,59 @@ describe("tool bus 注册", () => {
 
     expect(bus.register(echoTool())).toBe(true);
     expect(registered.has("echo")).toBe(true);
+    expect(hiddenOf(registered.get("echo"))).toEqual([]);
     expect(bus.get("echo")?.codemodeOnly).toBeUndefined();
+    expect(bus.isCodemodeOnly("echo")).toBe(false);
     expect(bus.diagnostics()).toEqual([
       'personalExtensions.codemodeOnlyTools: tool "echo" declares no structuredSchema; it stays directly available.',
     ]);
   });
 
-  it("禁用优先于 codemode-only：两端都不注册且无诊断", () => {
+  it("禁用优先于 codemode-only：当前不可用且无诊断", () => {
     const { pi, registered } = createFakePi();
     const bus = createToolBus(pi, {
       isDisabled: (name) => name === "echo",
       isCodemodeOnly: (name) => name === "echo",
     });
 
-    expect(bus.register(echoTool())).toBe(false);
-    expect(registered.size).toBe(0);
+    expect(bus.register(echoTool())).toBe(true);
+    expect(hiddenOf(registered.get("echo"))).toEqual(["echo"]);
     expect(bus.list()).toEqual([]);
+    expect(bus.get("echo")).toBeUndefined();
     expect(bus.diagnostics()).toEqual([]);
+  });
+
+  it("withAvailability 让工具按当前模型动态隐藏与恢复", () => {
+    let model: { id: string; input?: readonly string[] } = { id: "a", input: ["text"] };
+    const { pi, registered } = createFakePi();
+    const bus = createToolBus(pi, { currentModel: () => model });
+    const scoped = bus.withAvailability((current) => current?.input?.includes("image") !== true);
+
+    expect(scoped.register(echoTool())).toBe(true);
+    expect(bus.list().map((item) => item.name)).toEqual(["echo"]);
+    expect(hiddenOf(registered.get("echo"))).toEqual([]);
+
+    model = { id: "b", input: ["text", "image"] };
+    expect(bus.list()).toEqual([]);
+    expect(hiddenOf(registered.get("echo"))).toEqual(["echo"]);
+
+    model = { id: "a", input: ["text"] };
+    expect(bus.list().map((item) => item.name)).toEqual(["echo"]);
+    expect(hiddenOf(registered.get("echo"))).toEqual([]);
+  });
+
+  it("合并已有 prepareLoadout 的描述修改与隐藏声明", () => {
+    const { pi, registered } = createFakePi();
+    const bus = createToolBus(pi, { isDisabled: () => true });
+    bus.register({
+      ...echoTool(),
+      prepareLoadout: () => ({ descriptions: { echo: "changed" } }),
+    });
+
+    expect(registered.get("echo")?.prepareLoadout?.({} as never)).toEqual({
+      descriptions: { echo: "changed" },
+      hiddenDeclarations: ["echo"],
+    });
   });
 
   it("registerCodemodeOnly 不问配置，工具只留在总线", () => {
@@ -152,18 +204,27 @@ describe("tool bus 注册", () => {
     expect(bus.diagnostics()).toEqual([]);
   });
 
-  it("registerCodemodeOnly 也受禁用过滤", async () => {
+  it("registerCodemodeOnly 也受当前模型禁用影响，切换模型后恢复", async () => {
+    let disabled = true;
     const { pi, registered } = createFakePi();
-    const bus = createToolBus(pi, { isDisabled: (name) => name === "echo" });
+    const bus = createToolBus(pi, {
+      isDisabled: (name) => disabled && name === "echo",
+    });
 
-    expect(bus.registerCodemodeOnly(codemodeEcho())).toBe(false);
+    expect(bus.registerCodemodeOnly(codemodeEcho())).toBe(true);
     expect(registered.size).toBe(0);
     expect(bus.list()).toEqual([]);
     expect(bus.declaredNames()).toEqual(["echo"]);
-
     expect(await bus.executeCodemodeTool("echo", { text: "hi" }, { ctx })).toEqual({
       ok: false,
       error: 'Tool "echo" is not available.',
+    });
+
+    disabled = false;
+    expect(bus.list().map((item) => item.name)).toEqual(["echo"]);
+    expect(await bus.executeCodemodeTool("echo", { text: "hi" }, { ctx })).toEqual({
+      ok: true,
+      value: { text: "hi" },
     });
   });
 });
@@ -387,6 +448,7 @@ describe("tool bus 执行", () => {
       ok: true,
       value: { text: "hi" },
     });
-    expect(registered.has("echo")).toBe(false);
+    expect(registered.has("echo")).toBe(true);
+    expect(hiddenOf(registered.get("echo"))).toEqual(["echo"]);
   });
 });
