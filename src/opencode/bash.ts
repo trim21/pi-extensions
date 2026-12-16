@@ -141,17 +141,13 @@ export function registerBashTool(bus: ToolBus, pi: ExtensionAPI, runtime: BwrapR
             );
             const status =
               error.kind === "timeout"
-                ? `Warning: Command exceeded timeout of ${timeout} ms. Retry with a larger timeout if the command is expected to take longer.`
+                ? `Warning: Command exceeded timeout of ${timeout} ms.`
                 : `Warning: Command aborted by user after ${formatElapsedSeconds(error.elapsedMs)}`;
             const full = text ? `${text}\n\n${status}` : status;
             // 对齐上游 opencode：超时与中断都不抛错，输出与状态文本一起返回；
-            // 超时不附沙箱状态或提权提醒（引导调大 timeout 而不是换非沙箱执行），
-            // 用户中断保留用户沙箱提醒
+            // 两者都不附沙箱状态或提权提醒
             return {
-              content: [
-                { type: "text" as const, text: full },
-                ...sandboxHintBlock(error.kind === "aborted" ? error.sandboxReminder : undefined),
-              ],
+              content: [{ type: "text" as const, text: full }],
               details: error.kind === "timeout" ? { timeout: true } : {},
               structuredResult: {
                 ok: true as const,

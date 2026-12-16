@@ -1502,6 +1502,7 @@ describe("Bash", () => {
     expect(result.content[0].text).toMatch(
       /^partial\n\nWarning: Command aborted by user after \d+\.\d seconds$/,
     );
+    expect(result.content).toHaveLength(1);
     expect(result.structuredResult).toEqual({
       ok: true,
       value: { exitCode: null, output: "partial" },
@@ -1580,10 +1581,8 @@ describe("Bash", () => {
         "timeout",
         "still here",
         { output: "partial", truncation: { truncated: false } as never },
-        "sandbox status",
         20,
         new Error("timed out"),
-        "user sandbox reminder",
       ),
     );
     const result = await call(

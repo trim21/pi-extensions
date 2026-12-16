@@ -133,9 +133,6 @@ export interface BashExecutionPartial {
 export class BashInterruptedError extends Error {
   readonly kind: "timeout" | "aborted";
   readonly partial: BashExecutionPartial;
-  readonly sandboxHint: string | undefined;
-  /** 用户选「Run this in sandbox」拒绝提权时的系统提醒；其余情况为 undefined。 */
-  readonly sandboxReminder: string | undefined;
   /**
    * 命令实际运行时长（毫秒）：从审批结束、命令真正开始执行算到终止，
    * 不含审批弹窗等用户 UI 交互耗时。
@@ -146,16 +143,12 @@ export class BashInterruptedError extends Error {
     kind: "timeout" | "aborted",
     message: string,
     partial: BashExecutionPartial,
-    sandboxHint: string | undefined,
     elapsedMs: number,
     cause: unknown,
-    sandboxReminder?: string,
   ) {
     super(message, { cause });
     this.kind = kind;
     this.partial = partial;
-    this.sandboxHint = sandboxHint;
-    this.sandboxReminder = sandboxReminder;
     this.elapsedMs = elapsedMs;
     // 对齐标准错误分类：中断=AbortError（用户取消），超时=TimeoutError
     this.name = kind === "aborted" ? "AbortError" : "TimeoutError";
@@ -688,10 +681,8 @@ export class BwrapRuntime {
           "timeout",
           `Command timed out after ${error.message.slice("timeout:".length)} seconds`,
           partial,
-          sandboxHint,
           elapsedMs,
           error,
-          sandboxReminder,
         );
       }
       // 中断识别：优先 name=AbortError（throwIfAborted/signal.reason），
@@ -702,10 +693,8 @@ export class BwrapRuntime {
           "aborted",
           "Command aborted by user",
           partial,
-          sandboxHint,
           elapsedMs,
           error,
-          sandboxReminder,
         );
       }
       throw error;

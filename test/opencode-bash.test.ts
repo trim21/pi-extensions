@@ -193,10 +193,8 @@ describe("opencode bash", () => {
         "timeout",
         "still here",
         { output: "partial", truncation: { truncated: false } as never },
-        "sandbox status",
         20,
         new Error("timed out"),
-        "user sandbox reminder",
       ),
     );
     const result = await tool.execute(
@@ -207,21 +205,19 @@ describe("opencode bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "partial\n\nWarning: Command exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.",
+      "partial\n\nWarning: Command exceeded timeout of 20 ms.",
     ]);
   });
 
-  it("keeps the user sandbox reminder after an abort", async () => {
+  it("does not append sandbox hint or reminder after an abort", async () => {
     const { tool, runtime } = loadBashTool();
     vi.spyOn(runtime, "execute").mockRejectedValue(
       new BashInterruptedError(
         "aborted",
         "still here",
         { output: "partial", truncation: { truncated: false } as never },
-        "sandbox status",
         20,
         new Error("aborted"),
-        "user sandbox reminder",
       ),
     );
     const result = await tool.execute(
@@ -233,7 +229,6 @@ describe("opencode bash", () => {
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
       "partial\n\nWarning: Command aborted by user after 0.0 seconds",
-      "user sandbox reminder",
     ]);
   });
 
@@ -247,7 +242,7 @@ describe("opencode bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "Warning: Command exceeded timeout of 20 ms. Retry with a larger timeout if the command is expected to take longer.",
+      "Warning: Command exceeded timeout of 20 ms.",
     ]);
     expect(result.details).toEqual({ timeout: true });
   });
@@ -263,7 +258,7 @@ describe("opencode bash", () => {
       context(process.cwd()),
     );
     expect(result.content.map((block: { text: string }) => block.text)).toEqual([
-      "partial\n\nWarning: Command exceeded timeout of 500 ms. Retry with a larger timeout if the command is expected to take longer.",
+      "partial\n\nWarning: Command exceeded timeout of 500 ms.",
     ]);
     expect(result.details).toEqual({ timeout: true });
   });
