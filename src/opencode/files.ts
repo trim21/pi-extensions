@@ -416,7 +416,13 @@ async function formatDirectoryEntries(dirPath: string): Promise<string[]> {
  * 同一个 ReadsState，脚本记下的已读落在 codemode 自己的工具结果里，重放分支时要一起
  * 收回来（见 `restoreReads`）。
  */
-const READS_TOOL_NAMES = new Set(["read", "edit", "write", "lsp-rename", "codemode"]);
+export const OPENCODE_READ_TOOL_NAMES = new Set([
+  "read",
+  "edit",
+  "write",
+  "lsp-rename",
+  "codemode",
+]);
 
 function registerReadTool(
   bus: ToolBus,
@@ -961,6 +967,8 @@ export interface OpencodeFileToolOptions extends LspServiceOptions {
    * 来自 `personalExtensions.fileIoReadTracking`；缺省 true。
    */
   readTracking?: boolean;
+  /** 聚合入口注入的共享已读记账（两套文件工具集与 codemode 共用一份）。 */
+  reads?: ReadsState;
   /**
    * 注入固定的 settings 来源（如测试指向必然不存在的路径以取默认配置）；
    * 缺省读用户 settings.json。
@@ -987,7 +995,7 @@ export function createOpencodeFileTools(
   // 聚合入口注入与 bash runtime 共享的那一份；独立入口自建并靠 pi.events 跟随
   // 同一开关。
   const policy = options?.policy ?? createRequestPolicy(pi.events);
-  const state = createReadsState();
+  const state = options?.reads ?? createReadsState();
   const readTracking = options?.readTracking ?? true;
   // 聚合入口注入自己的总线（与同入口其他模块共享）；独立入口自建一份。
   const bus = options?.bus ?? createToolRegistration(pi).bus;
@@ -1025,7 +1033,7 @@ export function createOpencodeFileTools(
     // 若在此期间被外部修改，edit 时的指纹对比照样要求重新 read。
     restoreReads(ctx) {
       if (readTracking) {
-        restoreReads(state, ctx.sessionManager, READS_TOOL_NAMES);
+        restoreReads(state, ctx.sessionManager, OPENCODE_READ_TOOL_NAMES);
       }
     },
 

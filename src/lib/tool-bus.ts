@@ -2,10 +2,11 @@
  * 工具总线：本仓库全部工具的唯一注册通道，也让同入口的模块可以直接调用别的工具
  * （按名执行，不必绕回模型）。
  *
- * - `register`：按配置过滤（被禁用时跳过并返回 false）后交给 `pi.registerTool`，
- *   并保留通过的定义供 `list` / `get` 查询。命中 codemode-only 且声明了
- *   `structuredSchema` 的工具只保留在总线上、不交给 pi（标 `codemodeOnly: true`）；
- *   命中但没有 schema 的工具照常注册，并在 `diagnostics` 里留一条说明。
+ * - `register`：定义常驻总线并交给 `pi.registerTool`；当前模型下被禁用、命中
+ *   codemode-only（且声明了 `structuredSchema`）或自定义可用性为 false 的工具，
+ *   通过 `prepareLoadout` 的 `hiddenDeclarations` 从模型请求中隐藏，模型切换后
+ *   可重新恢复。命中 codemode-only 但没有 schema 的工具照常直接可见，并在
+ *   `diagnostics` 里留一条说明。
  * - `executeTool`：先用工具自身的参数 schema 校验参数，再调用定义的 `execute`；
  *   参数校验失败与工具抛出的异常都归一化成错误结果返回，不向调用方抛异常。
  *
@@ -26,6 +27,8 @@ import type {
   ExtensionContext,
   ExtensionToolContext,
   ToolDefinition,
+  ToolLoadout,
+  ToolLoadoutChanges,
 } from "@earendil-works/pi-coding-agent";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
@@ -148,10 +151,10 @@ export interface ToolCallOptions {
 }
 
 /**
- * 注册后的定义：`codemodeOnly` 标出未交给 pi 的脚本工具。`structuredSchema` 供 codemode
- * 渲染脚本侧返回类型；`scripted` 区分「`execute` 直接返回结构化结果」的脚本工具与经配置
- * 转成 codemode-only 的普通工具（后者仍返回 `AgentToolResult`，结构化结果在
- * `structuredResult` 里）。
+ * 注册后的定义：`codemodeOnly` 标出永不交给 pi 的代码层脚本工具（配置命中的
+ * codemode-only 由 `bus.isCodemodeOnly()` 按当前模型动态判定）。`structuredSchema`
+ * 供 codemode 渲染脚本侧返回类型；`scripted` 区分「`execute` 直接返回结构化结果」的
+ * 脚本工具与仍返回 `AgentToolResult` 的普通工具（后者结构化结果在 `structuredResult` 里）。
  */
 export type RegisteredToolDefinition = Omit<
   ToolDefinition<TSchema, unknown, unknown>,
@@ -195,28 +198,47 @@ export interface ToolDefinitionWithDefaults<
   ): Promise<AgentToolResult<TDetails>>;
 }
 
+export interface ToolBusModel {
+  id: string;
+  provider?: string;
+  input?: readonly string[];
+}
+
+export interface ToolRegisterOptions {
+  /** 额外可用性判定：当前模型下返回 false 时工具仍保留定义，但不向模型曝光。 */
+  isAvailable?: (model: ToolBusModel | undefined) => boolean;
+}
+
 export interface ToolBus {
   /**
-   * 注册一个工具；被配置禁用时跳过并返回 false。`execute` 的参数是
-   * `StaticDefaulted<TParams>`：总线在调用前已经用 `Value.Default` 补过默认值。
+   * 登记一个工具定义。定义会一直保留在总线里，模型切换后可以重新变为可用；
+   * `isDisabled` / `isCodemodeOnly` / 自定义 `isAvailable` 在每次求值时按当前模型计算。
+   * `execute` 的参数是 `StaticDefaulted<TParams>`：总线在调用前已经用 `Value.Default`
+   * 补过默认值。
    */
   register<TParams extends ToolSchema, TDetails>(
     definition: ToolDefinitionWithDefaults<TParams, TDetails>,
+    options?: ToolRegisterOptions,
   ): boolean;
   /**
-   * 注册一个只进 codemode 的脚本工具：曝光方式由模块自己决定、不问配置，MUST NOT 交给 pi。
+   * 登记一个只进 codemode 的脚本工具：曝光方式由模块自己决定、不问配置，MUST NOT 交给 pi。
    * 参数类型要求 `structuredSchema` 与「`execute` 直接返回结构化结果」，因此没有「没有
-   * 结构化输出就退回普通注册」的分支；被配置禁用时与 `register` 一样跳过并返回 false。
+   * 结构化输出就退回普通注册」的分支；被配置禁用时不在当前可用集合里。
    */
   registerCodemodeOnly<TParams extends TSchema, TOutput extends TSchema>(
     definition: CodemodeToolDefinition<TParams, TOutput>,
+    options?: ToolRegisterOptions,
   ): boolean;
-  /** 本次实际注册的工具定义。 */
+  /** 返回一个视图：经该视图登记的工具额外受给定模型条件约束（多个条件取交集）。 */
+  withAvailability(isAvailable: (model: ToolBusModel | undefined) => boolean): ToolBus;
+  /** 当前模型下可用的工具定义（不含被禁用或自定义不可用的工具）。 */
   list(): readonly RegisteredToolDefinition[];
-  /** 所有尝试注册过的工具名（含被禁用而跳过的），用于校验配置里的模式是否有效。 */
+  /** 所有尝试注册过的工具名（含被禁用的），用于校验配置里的模式是否有效。 */
   declaredNames(): readonly string[];
   /** 注册期发现的可诊断问题（去重），由调用方在能提示用户时上报。 */
   diagnostics(): readonly string[];
+  /** 当前模型下该工具是否按 codemode-only 语义处理。 */
+  isCodemodeOnly(name: string): boolean;
   get(name: string): RegisteredToolDefinition | undefined;
   /** 按名执行一个已注册工具；任何失败都以 `isError` 结果返回，不抛异常。 */
   executeTool(
@@ -237,10 +259,12 @@ export interface ToolBus {
 }
 
 export interface ToolBusOptions {
-  /** 返回 true 表示该工具被禁用、不注册。 */
+  /** 返回 true 表示该工具在当前模型下被禁用。 */
   isDisabled?: (name: string) => boolean;
   /** 返回 true 表示该工具应只进 codemode（是否真的如此还要看它有没有声明 `structuredSchema`）。 */
   isCodemodeOnly?: (name: string) => boolean;
+  /** 当前会话模型，供 `isAvailable` 谓词使用。 */
+  currentModel?: () => ToolBusModel | undefined;
 }
 
 function errorResult(text: string): ToolExecutionResult {
@@ -398,156 +422,290 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
     } as unknown as RegisteredToolDefinition;
   }
 
-  return {
-    register(definition) {
-      declared.add(definition.name);
-      if (options.isDisabled?.(definition.name) === true) {
-        return false;
-      }
-      if (options.isCodemodeOnly?.(definition.name) === true) {
-        // schema 门控：进不了 codemode 的工具照常直接注册，只留一条可诊断的说明，
-        // 避免配置把工具从模型面前静默移除（见 openspec design.md）。
-        if ((definition as { structuredSchema?: unknown }).structuredSchema === undefined) {
-          diagnostics.add(
-            `personalExtensions.codemodeOnlyTools: tool "${definition.name}" declares no structuredSchema; it stays directly available.`,
-          );
-        } else {
-          const codemodeStored = { ...normalize(definition), codemodeOnly: true };
-          registered.set(codemodeStored.name, codemodeStored);
-          return true;
-        }
-      }
-      const stored = normalize(definition);
-      pi.registerTool(stored);
-      registered.set(stored.name, stored);
-      return true;
-    },
+  const availability = new Map<string, (model: ToolBusModel | undefined) => boolean>();
+  const piRegistered = new Set<string>();
 
-    registerCodemodeOnly(definition) {
-      declared.add(definition.name);
-      if (options.isDisabled?.(definition.name) === true) {
-        return false;
-      }
-      // 总线内部统一按 pi 的调用约定（第 4 个参数是 onUpdate）；脚本定义没有 onUpdate，
-      // 因此在这里把它的 ctx 摆到第 5 位。
-      const stored = {
-        ...normalize(definition),
-        codemodeOnly: true,
-        scripted: true,
-        execute: (
-          toolCallId: string,
-          params: unknown,
-          signal: AbortSignal | undefined,
-          _onUpdate: unknown,
-          ctx: ExtensionContext,
-        ) =>
-          definition.execute(
-            toolCallId,
-            params as ParamsValue<typeof definition.parameters>,
-            signal,
-            ctx,
-          ),
-      } as unknown as RegisteredToolDefinition;
-      registered.set(stored.name, stored);
-      return true;
-    },
+  type AvailabilityPredicate = (model: ToolBusModel | undefined) => boolean;
 
-    list() {
-      return [...registered.values()];
-    },
-    declaredNames() {
-      return [...declared];
-    },
+  function combineAvailability(
+    outer: AvailabilityPredicate | undefined,
+    inner: AvailabilityPredicate | undefined,
+  ): AvailabilityPredicate | undefined {
+    if (outer === undefined) {
+      return inner;
+    }
+    if (inner === undefined) {
+      return outer;
+    }
+    return (model) => outer(model) && inner(model);
+  }
 
-    diagnostics() {
-      return [...diagnostics];
-    },
+  function isDisabled(definition: RegisteredToolDefinition): boolean {
+    return options.isDisabled?.(definition.name) === true;
+  }
 
-    get(name) {
-      return registered.get(name);
-    },
+  function isCustomAvailable(definition: RegisteredToolDefinition): boolean {
+    const predicate = availability.get(definition.name);
+    return predicate === undefined || predicate(options.currentModel?.());
+  }
 
-    async executeTool(name, args, options) {
+  function isAvailableNow(definition: RegisteredToolDefinition): boolean {
+    return !isDisabled(definition) && isCustomAvailable(definition);
+  }
+
+  function isConfigCodemodeOnly(definition: RegisteredToolDefinition): boolean {
+    return (
+      definition.scripted !== true &&
+      definition.structuredSchema !== undefined &&
+      options.isCodemodeOnly?.(definition.name) === true
+    );
+  }
+
+  function isCodemodeOnlyNow(definition: RegisteredToolDefinition): boolean {
+    return (
+      definition.scripted === true ||
+      definition.codemodeOnly === true ||
+      isConfigCodemodeOnly(definition)
+    );
+  }
+
+  function hiddenDeclarations(): string[] {
+    return [...piRegistered].filter((name) => {
       const definition = registered.get(name);
-      if (!definition) {
-        return errorResult(`Tool "${name}" is not available.`);
+      return (
+        definition !== undefined &&
+        (!isAvailableNow(definition) || isConfigCodemodeOnly(definition))
+      );
+    });
+  }
+
+  function prepareLoadoutFor(
+    stored: RegisteredToolDefinition,
+  ): NonNullable<ToolDefinition["prepareLoadout"]> {
+    const existing = stored.prepareLoadout;
+    return (loadout: ToolLoadout): ToolLoadoutChanges | undefined => {
+      const changes = existing?.(loadout) ?? {};
+      const hidden = new Set([...(changes.hiddenDeclarations ?? []), ...hiddenDeclarations()]);
+      if (hidden.size === 0) {
+        return changes;
       }
+      return { ...changes, hiddenDeclarations: [...hidden] };
+    };
+  }
+
+  function withPrepareLoadout(stored: RegisteredToolDefinition): RegisteredToolDefinition {
+    return {
+      ...stored,
+      prepareLoadout: prepareLoadoutFor(stored),
+    };
+  }
+
+  function diagnoseCodemodeOnly(definition: RegisteredToolDefinition): void {
+    if (
+      definition.scripted !== true &&
+      definition.structuredSchema === undefined &&
+      !isDisabled(definition) &&
+      options.isCodemodeOnly?.(definition.name) === true
+    ) {
+      diagnostics.add(
+        `personalExtensions.codemodeOnlyTools: tool "${definition.name}" declares no structuredSchema; it stays directly available.`,
+      );
+    }
+  }
+
+  function setAvailability(name: string, predicate: AvailabilityPredicate | undefined): void {
+    if (predicate === undefined) {
+      availability.delete(name);
+    } else {
+      availability.set(name, predicate);
+    }
+  }
+
+  function registerInternal<TParams extends ToolSchema, TDetails>(
+    definition: ToolDefinitionWithDefaults<TParams, TDetails>,
+    registerOptions: ToolRegisterOptions | undefined,
+    outerAvailability: AvailabilityPredicate | undefined,
+  ): boolean {
+    declared.add(definition.name);
+    const stored = normalize(definition);
+    setAvailability(
+      stored.name,
+      combineAvailability(outerAvailability, registerOptions?.isAvailable),
+    );
+    registered.set(stored.name, stored);
+    if (!piRegistered.has(stored.name)) {
+      // 先登记进集合：registerTool 会同步触发 pi 的 loadout 重建，prepareLoadout
+      // 需要把刚注册的工具也纳入隐藏判定。
+      piRegistered.add(stored.name);
+      pi.registerTool(withPrepareLoadout(stored));
+    }
+    diagnoseCodemodeOnly(stored);
+    return true;
+  }
+
+  function registerCodemodeOnlyInternal<TParams extends TSchema, TOutput extends TSchema>(
+    definition: CodemodeToolDefinition<TParams, TOutput>,
+    registerOptions: ToolRegisterOptions | undefined,
+    outerAvailability: AvailabilityPredicate | undefined,
+  ): boolean {
+    declared.add(definition.name);
+    // 总线内部统一按 pi 的调用约定（第 4 个参数是 onUpdate）；脚本定义没有 onUpdate，
+    // 因此在这里把它的 ctx 摆到第 5 位。
+    const stored = {
+      ...normalize(definition),
+      codemodeOnly: true,
+      scripted: true,
+      execute: (
+        toolCallId: string,
+        params: unknown,
+        signal: AbortSignal | undefined,
+        _onUpdate: unknown,
+        ctx: ExtensionContext,
+      ) =>
+        definition.execute(
+          toolCallId,
+          params as ParamsValue<typeof definition.parameters>,
+          signal,
+          ctx,
+        ),
+    } as unknown as RegisteredToolDefinition;
+    setAvailability(
+      stored.name,
+      combineAvailability(outerAvailability, registerOptions?.isAvailable),
+    );
+    registered.set(stored.name, stored);
+    return true;
+  }
+
+  function list(): readonly RegisteredToolDefinition[] {
+    return [...registered.values()].filter((definition) => isAvailableNow(definition));
+  }
+
+  function get(name: string): RegisteredToolDefinition | undefined {
+    const definition = registered.get(name);
+    return definition !== undefined && isAvailableNow(definition) ? definition : undefined;
+  }
+
+  function isCodemodeOnly(name: string): boolean {
+    const definition = registered.get(name);
+    return definition !== undefined && isCodemodeOnlyNow(definition);
+  }
+
+  async function executeTool(
+    name: string,
+    args: unknown,
+    executeOptions: ExecuteToolOptions,
+  ): Promise<ToolExecutionResult> {
+    const definition = registered.get(name);
+    if (!definition || !isAvailableNow(definition)) {
+      return errorResult(`Tool "${name}" is not available.`);
+    }
+    if (definition.scripted === true) {
+      return errorResult(
+        `Tool "${name}" is a codemode-only script tool: it has no model-facing result, run it with executeCodemodeTool.`,
+      );
+    }
+
+    const toolCallId = executeOptions.toolCallId ?? `tool-bus-${++callCounter}`;
+    let params: Static<TSchema>;
+    try {
+      const prepared = definition.prepareArguments ? definition.prepareArguments(args) : args;
+      params = parseToolArguments(definition.parameters, prepared);
+    } catch (error) {
+      return errorResult(`Invalid arguments for tool "${name}": ${errorMessage(error)}`);
+    }
+
+    try {
+      const result = await definition.execute(
+        toolCallId,
+        params,
+        executeOptions.signal,
+        executeOptions.onUpdate,
+        executeOptions.ctx,
+      );
+      const checked = checkStructuredResult(name, definition.structuredSchema, result);
+      if (!checked.ok) {
+        return errorResult(checked.error);
+      }
+      return {
+        ...result,
+        isError: result.isError === true,
+        ...(checked.result !== undefined && { structuredResult: checked.result }),
+      };
+    } catch (error) {
+      return errorResult(`Tool "${name}" failed: ${errorMessage(error)}`);
+    }
+  }
+
+  async function executeCodemodeTool(
+    name: string,
+    args: unknown,
+    executeOptions: ExecuteToolOptions,
+  ): Promise<StructuredResult<unknown>> {
+    const definition = registered.get(name);
+    if (!definition || !isAvailableNow(definition)) {
+      return { ok: false, error: `Tool "${name}" is not available.` };
+    }
+
+    const toolCallId = executeOptions.toolCallId ?? `tool-bus-${++callCounter}`;
+    let params: Static<TSchema>;
+    try {
+      const prepared = definition.prepareArguments ? definition.prepareArguments(args) : args;
+      params = parseToolArguments(definition.parameters, prepared);
+    } catch (error) {
+      return { ok: false, error: `Invalid arguments for tool "${name}": ${errorMessage(error)}` };
+    }
+
+    try {
+      const result = await definition.execute(
+        toolCallId,
+        params,
+        executeOptions.signal,
+        executeOptions.onUpdate,
+        executeOptions.ctx,
+        // codemode 的嵌套调用弹不了审批框：需要授权的操作直接失败
+        { unapprovable: true },
+      );
       if (definition.scripted === true) {
-        return errorResult(
-          `Tool "${name}" is a codemode-only script tool: it has no model-facing result, run it with executeCodemodeTool.`,
-        );
+        return checkScriptedResult(name, definition.structuredSchema, result);
       }
+      // 仍是 pi 工具的普通定义：结构化结果在 `structuredResult` 里。
+      const checked = checkStructuredResult(name, definition.structuredSchema, result);
+      if (!checked.ok) {
+        return { ok: false, error: checked.error };
+      }
+      return (
+        checked.result ?? { ok: false, error: `Tool "${name}" returned no structured result.` }
+      );
+    } catch (error) {
+      return { ok: false, error: `Tool "${name}" failed: ${errorMessage(error)}` };
+    }
+  }
 
-      const toolCallId = options.toolCallId ?? `tool-bus-${++callCounter}`;
-      let params: Static<TSchema>;
-      try {
-        const prepared = definition.prepareArguments ? definition.prepareArguments(args) : args;
-        params = parseToolArguments(definition.parameters, prepared);
-      } catch (error) {
-        return errorResult(`Invalid arguments for tool "${name}": ${errorMessage(error)}`);
-      }
+  function createBus(outerAvailability: AvailabilityPredicate | undefined): ToolBus {
+    return {
+      register(definition, registerOptions) {
+        return registerInternal(definition, registerOptions, outerAvailability);
+      },
+      registerCodemodeOnly(definition, registerOptions) {
+        return registerCodemodeOnlyInternal(definition, registerOptions, outerAvailability);
+      },
+      withAvailability(predicate) {
+        return createBus(combineAvailability(outerAvailability, predicate));
+      },
+      list,
+      declaredNames() {
+        return [...declared];
+      },
+      diagnostics() {
+        return [...diagnostics];
+      },
+      isCodemodeOnly,
+      get,
+      executeTool,
+      executeCodemodeTool,
+    };
+  }
 
-      try {
-        const result = await definition.execute(
-          toolCallId,
-          params,
-          options.signal,
-          options.onUpdate,
-          options.ctx,
-        );
-        const checked = checkStructuredResult(name, definition.structuredSchema, result);
-        if (!checked.ok) {
-          return errorResult(checked.error);
-        }
-        return {
-          ...result,
-          isError: result.isError === true,
-          ...(checked.result !== undefined && { structuredResult: checked.result }),
-        };
-      } catch (error) {
-        return errorResult(`Tool "${name}" failed: ${errorMessage(error)}`);
-      }
-    },
-
-    async executeCodemodeTool(name, args, options) {
-      const definition = registered.get(name);
-      if (!definition) {
-        return { ok: false, error: `Tool "${name}" is not available.` };
-      }
-
-      const toolCallId = options.toolCallId ?? `tool-bus-${++callCounter}`;
-      let params: Static<TSchema>;
-      try {
-        const prepared = definition.prepareArguments ? definition.prepareArguments(args) : args;
-        params = parseToolArguments(definition.parameters, prepared);
-      } catch (error) {
-        return { ok: false, error: `Invalid arguments for tool "${name}": ${errorMessage(error)}` };
-      }
-
-      try {
-        const result = await definition.execute(
-          toolCallId,
-          params,
-          options.signal,
-          options.onUpdate,
-          options.ctx,
-          // codemode 的嵌套调用弹不了审批框：需要授权的操作直接失败
-          { unapprovable: true },
-        );
-        if (definition.scripted === true) {
-          return checkScriptedResult(name, definition.structuredSchema, result);
-        }
-        // 仍是 pi 工具的普通定义：结构化结果在 `structuredResult` 里。
-        const checked = checkStructuredResult(name, definition.structuredSchema, result);
-        if (!checked.ok) {
-          return { ok: false, error: checked.error };
-        }
-        return (
-          checked.result ?? { ok: false, error: `Tool "${name}" returned no structured result.` }
-        );
-      } catch (error) {
-        return { ok: false, error: `Tool "${name}" failed: ${errorMessage(error)}` };
-      }
-    },
-  };
+  return createBus(undefined);
 }

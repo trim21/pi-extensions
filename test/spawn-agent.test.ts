@@ -383,11 +383,17 @@ describe("子代理工具单元选择", () => {
       JSON.stringify({ personalExtensions: { disabledTools: ["edit"] } }),
     );
     try {
-      const tools: string[] = [];
+      const tools = new Map<
+        string,
+        {
+          name: string;
+          prepareLoadout?: (loadout: unknown) => { hiddenDeclarations?: string[] } | undefined;
+        }
+      >();
       const handlers: ((event: unknown, ctx: unknown) => unknown)[] = [];
       const pi = {
-        registerTool: (tool: { name: string }) => {
-          tools.push(tool.name);
+        registerTool: (tool: typeof tools extends Map<string, infer T> ? T : never) => {
+          tools.set(tool.name, tool);
         },
         registerFlag: vi.fn(),
         registerCommand: vi.fn(),
@@ -416,8 +422,15 @@ describe("子代理工具单元选择", () => {
       for (const handler of handlers) {
         await handler({ type: "session_start", reason: "startup" }, ctx);
       }
-      expect(tools).toContain("read");
-      expect(tools).not.toContain("edit");
+      expect(tools.has("read")).toBe(true);
+      expect(tools.has("edit")).toBe(true);
+      expect(
+        new Set(
+          [...tools.values()].flatMap(
+            (tool) => tool.prepareLoadout?.({})?.hiddenDeclarations ?? [],
+          ),
+        ),
+      ).toEqual(new Set(["edit"]));
     } finally {
       if (previous === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;

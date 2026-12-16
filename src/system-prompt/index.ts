@@ -50,6 +50,8 @@ export interface SkillLike {
 /** 拼装 prompt 所需的动态数据（取自 before_agent_start 的 systemPromptOptions） */
 export interface PromptInputs {
   selectedTools?: string[];
+  /** 被 prepareLoadout 隐藏的工具声明：保留在 active 集里但不进入 prompt 与请求。 */
+  hiddenTools?: readonly string[];
   toolSnippets?: Record<string, string>;
   /** 按工具分组的指引。pi 只在这里承载工具定义上的 promptGuidelines。 */
   toolGuidelines?: Record<string, readonly string[]>;
@@ -264,13 +266,11 @@ export function buildPrompt(staticText: string, blocks: PromptBlocks): string {
 
 /** 生成 prompt 的 preamble：静态主体 + 工具列表 + guidelines */
 export function buildCustomPrompt(promptMd: string, options: PromptInputs): string {
+  const hidden = new Set(options.hiddenTools);
+  const selectedTools = options.selectedTools?.filter((name) => !hidden.has(name));
   return buildPrompt(promptMd, {
-    tools: formatTools(options.selectedTools, options.toolSnippets),
-    guidelines: formatGuidelines(
-      options.selectedTools,
-      options.toolGuidelines,
-      options.promptGuidelines,
-    ),
+    tools: formatTools(selectedTools, options.toolSnippets),
+    guidelines: formatGuidelines(selectedTools, options.toolGuidelines, options.promptGuidelines),
   });
 }
 
