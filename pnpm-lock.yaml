@@ -12,49 +12,49 @@ importers:
         specifier: 0.74.0
         version: 0.74.0
       '@mozilla/readability':
-        specifier: ^0.6.0
+        specifier: 0.6.0
         version: 0.6.0
       '@parcel/watcher':
-        specifier: ^2.6.0
+        specifier: 2.6.0
         version: 2.6.0
       '@vscode/tree-sitter-wasm':
-        specifier: ^0.3.1
+        specifier: 0.3.1
         version: 0.3.1
       jsonc-parser:
-        specifier: ^3.3.1
+        specifier: 3.3.1
         version: 3.3.1
       linkedom:
-        specifier: ^0.18.0
+        specifier: 0.18.15
         version: 0.18.15
       lodash-es:
-        specifier: ^4.18.1
+        specifier: 4.18.1
         version: 4.18.1
       minimatch:
-        specifier: ^11.0.0
+        specifier: 11.0.13
         version: 11.0.13
       octokit:
-        specifier: ^5.0.5
+        specifier: 5.0.7
         version: 5.0.7
       quickjs-wasi:
-        specifier: ^3.6.2
+        specifier: 3.10.0
         version: 3.10.0
       turndown:
-        specifier: ^7.2.0
+        specifier: 7.2.5
         version: 7.2.5
       undici:
-        specifier: ^8.0.0
+        specifier: 8.14.1
         version: 8.14.1
       vscode-languageserver-protocol:
-        specifier: ^3.18.4
+        specifier: 3.18.7
         version: 3.18.7
       vscode-languageserver-types:
-        specifier: ^3.18.4
+        specifier: 3.18.6
         version: 3.18.6
       web-tree-sitter:
-        specifier: ^0.27.0
+        specifier: 0.27.3
         version: 0.27.3
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@earendil-works/pi-agent-core':
