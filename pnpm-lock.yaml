@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@cortexkit/aft-bridge':
-        specifier: 0.73.3
-        version: 0.73.3
+        specifier: 0.74.0
+        version: 0.74.0
       '@mozilla/readability':
         specifier: ^0.6.0
         version: 0.6.0
@@ -101,7 +101,7 @@ importers:
         version: 0.7.3(@typescript-eslint/parser@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2)
       eslint-plugin-import-x:
         specifier: ^4.17.1
-        version: 4.20.1(@typescript-eslint/parser@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(@typescript-eslint/utils@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(eslint@10.17.0(jiti@2.7.0))
+        version: 4.20.3(@typescript-eslint/parser@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(@typescript-eslint/utils@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(eslint@10.17.0(jiti@2.7.0))
       eslint-plugin-promise:
         specifier: 7.3.0
         version: 7.3.0(eslint@10.17.0(jiti@2.7.0))
@@ -140,8 +140,8 @@ importers:
         version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(vite@8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     optionalDependencies:
       '@cortexkit/aft-linux-x64':
-        specifier: 0.73.3
-        version: 0.73.3
+        specifier: 0.74.0
+        version: 0.74.0
 
 packages:
 
@@ -265,11 +265,11 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@cortexkit/aft-bridge@0.73.3':
-    resolution: {integrity: sha512-BXLA+Evumtu4TXdV96xeUQDrAfYhCJ5CTSlx8HcN40/H8Lj3m2Fu6TTIietvCnzMa3ClC0jzyD/Km8/ch7L+/Q==}
+  '@cortexkit/aft-bridge@0.74.0':
+    resolution: {integrity: sha512-C5Vj3RViLDULIknWQZY/OL1g92fdmDzFP0ZubaWMLCZ9TdB7yhz/L5NCbAIGZ++clW5PgVxlJUR0edbfdJVOxw==}
 
-  '@cortexkit/aft-linux-x64@0.73.3':
-    resolution: {integrity: sha512-nHnMXf/HBUhSfToTy2ReGm1VKabS+T2Vh42UBvdkrOfOWA1PAXbP2bcQmWvEjLwBuwZktC0rYYYjNcDOUoU5BA==}
+  '@cortexkit/aft-linux-x64@0.74.0':
+    resolution: {integrity: sha512-ECgntbTl455TgOWrZgcHAdt5MWEGnwQ746Yej/hY3urmiSCD8QjUJOXWDcywReV8Y80e05DIfPnLFrWcbK00wg==}
     cpu: [x64]
     os: [linux]
     hasBin: true
@@ -1557,8 +1557,8 @@ packages:
       eslint: '>=9'
       typescript: '>=5'
 
-  eslint-plugin-import-x@4.20.1:
-    resolution: {integrity: sha512-IcZuM1yJuLoZKuzc8n01LYq3OypwoH3A1n/99GWTkNFLXPrI9m2tRo25cphslqsZS1E2+UEIuRdbn0PIP2l/lQ==}
+  eslint-plugin-import-x@4.20.3:
+    resolution: {integrity: sha512-dxbjBU0dCHzJSFn6x5kaABeJNwuSACgu6P6kVLZSRPuIufHukNKFrxTJQjShvWMEWp3sYoeIkUV0KjzeOuwePg==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
     peerDependencies:
       '@typescript-eslint/parser': '*'
@@ -2685,11 +2685,11 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@cortexkit/aft-bridge@0.73.3':
+  '@cortexkit/aft-bridge@0.74.0':
     dependencies:
       '@cortexkit/subc-client': 0.24.5
 
-  '@cortexkit/aft-linux-x64@0.73.3':
+  '@cortexkit/aft-linux-x64@0.74.0':
     optional: true
 
   '@cortexkit/subc-client@0.24.5': {}
@@ -3847,7 +3847,7 @@ snapshots:
       - '@typescript/native'
       - supports-color
 
-  eslint-plugin-import-x@4.20.1(@typescript-eslint/parser@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(@typescript-eslint/utils@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(eslint@10.17.0(jiti@2.7.0)):
+  eslint-plugin-import-x@4.20.3(@typescript-eslint/parser@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(@typescript-eslint/utils@8.75.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0))(typescript@7.0.2))(eslint@10.17.0(jiti@2.7.0)):
     dependencies:
       cjs-module-lexer: 2.3.0
       comment-parser: 1.4.11
