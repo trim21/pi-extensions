@@ -11,11 +11,11 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -32,11 +32,11 @@ jobs:
   check-codemode-worker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -61,11 +61,11 @@ jobs:
       matrix:
         node: ["24", "26"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -128,7 +128,7 @@ jobs:
           RUN_NETSTACK_INTEGRATION: "1"
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@v7.1.1
         with:
           files: coverage/lcov.info
           fail_ci_if_error: true
@@ -139,11 +139,11 @@ jobs:
   aft-e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -151,19 +151,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # 固定 commit，上游改动不会把契约测试变成无关的 red。
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           repository: webtorrent/magnet-uri
           ref: 6effc8a7937eedf4ed776e3e0c9d848b6814f06e
           path: .aft-e2e/magnet-uri
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           repository: trim21/flood-client-py
           ref: 53dc5dbf59bb7200a5527388ae9a03dafb9c072d
           path: .aft-e2e/flood-client-py
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           repository: cryptaliagy/tomlq
           ref: c4a785cde4e91ffdca6661494474cd9b5ed23e8d
