@@ -974,7 +974,9 @@ describe("BwrapRuntime", () => {
     it("broadcasts the filesystem and network modes", () => {
       const { pi } = setupRuntime();
       const notice = broadcastSandboxNotice(pi);
-      expect(notice?.lines[0]).toMatch(/^Sandbox: filesystem \S+, network \S+$/);
+      expect(notice?.lines[0]).toMatch(
+        /^Sandbox: filesystem \S+, network \S+, git paths are read-only$/,
+      );
     });
 
     it("marks a fixed sandbox config", () => {

@@ -1076,7 +1076,8 @@ export class BwrapRuntime {
     const runtime = this.resolve(ctx);
     const fixed =
       this.config === undefined ? "" : " (fixed by the agent's declared sandbox config)";
-    const lines = [`Sandbox: filesystem ${runtime.fs}, network ${runtime.network}${fixed}`];
+    const git = runtime.fs === "allow-all" ? "" : ", git paths are read-only";
+    const lines = [`Sandbox: filesystem ${runtime.fs}, network ${runtime.network}${git}${fixed}`];
     if (this.bwrapUnavailable) {
       lines.push(
         "Sandbox: bwrap is unavailable (binary not found); bash commands are refused unless the user explicitly approves unsandboxed execution.",
