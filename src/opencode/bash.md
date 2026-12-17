@@ -2,7 +2,7 @@
 
 Executes a given bash command synchronously and returns its output.
 
-Commands run in a sandbox: no write access outside the workspace and no network access. The harness will not offer unsandboxed execution unless you request it. Request it with `dangerouslyDisableSandbox` when the task genuinely needs something the sandbox denies — for example installing dependencies from a registry (`uv sync`, `pnpm install`), fetching or pushing with git, downloading files with `curl`/`wget`, or writing outside the workspace and `/tmp/`. Do not work around the sandbox with caches, alternate installs, or by silently narrowing the task.
+Commands run in a sandbox. The `<environment>` message describes the sandbox's current filesystem, network, and git restrictions; consult it instead of assuming what is writable or reachable. The harness will not offer unsandboxed execution unless you request it: use `dangerouslyDisableSandbox` when the task genuinely needs something the sandbox denies, and let the user decide. Do not work around the sandbox with caches, alternate installs, or by silently narrowing the task.
 
 Long command output is automatically truncated and the full output is saved to a file. Avoid piping commands through `tail` or `2>&1 | tee test.log` to limit output unless you have a specific reason.
 
