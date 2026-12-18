@@ -18,7 +18,7 @@ import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { type CommandSpec, parseCommand } from "../lib/cli.js";
-import { fenceCodeBlock } from "../lib/markdown.js";
+import { fenceCodeBlock, uiSectionSeparator } from "../lib/markdown.js";
 import { isUnknownArray } from "../lib/narrow.js";
 import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { formatDisplayPath } from "../lib/path.js";
@@ -810,13 +810,13 @@ export class BwrapRuntime {
     // 子菜单只列出未命中 allow 规则的 pattern：已提前允许的部分自动放行，
     // 无需再展示或重复勾选持久化（deny 命中的命令在 evaluate 阶段已被拒绝）。
     const unallowedPatterns = await ruleSet.pendingPatterns(command);
+    const sectionSeparator = uiSectionSeparator();
     // 弹框主体按行组织（'\n' join），便于 review。
     const lines: string[] = [
       "Allow this command to run without sandbox?",
-      "---",
-      "",
+      ...sectionSeparator,
       `Reason: ${escapeHtml(reason ?? "(No reason provided by model)")}`,
-      "---",
+      ...sectionSeparator,
       fenceCodeBlock(command),
     ];
     // 执行目录与工作区不同时，提示实际执行目录（execCwd 是解析后的绝对路径，
@@ -840,8 +840,7 @@ export class BwrapRuntime {
     // 子菜单沿用同一份说明，并补上勾选规则的语义提示。
     const editDescription = [
       "勾选要持久化为允许规则的命令模式（后续同模式命令自动放行，未勾选仅本次处理）:",
-      "---",
-      "",
+      ...sectionSeparator,
       description,
     ].join("\n");
 

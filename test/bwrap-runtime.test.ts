@@ -648,6 +648,36 @@ describe("BwrapRuntime", () => {
       );
     });
 
+    it("uses plain paragraphs instead of --- separators under Paseo", async () => {
+      vi.stubEnv("PASEO_AGENT_ID", "agent-1");
+      try {
+        const { runtime } = setupRuntime();
+        runtime.setMode(process.cwd(), { fs: "workspace-write" });
+        const titles: string[] = [];
+        const select = vi.fn(async (title: string, options: string[]) => {
+          expect(options).toContain(ALLOW_ONCE);
+          titles.push(title);
+          return ALLOW_ONCE;
+        });
+        await runtime.execute({
+          toolCallId: "test",
+          command: "printf paseo",
+          description: "needs network",
+          requestFullAccess: true,
+          ctx: fullAccessContext({ select, input: vi.fn() }),
+        });
+        const title = titles[0];
+        expect(title).not.toContain("---");
+        expect(title).toBe(
+          "Allow this command to run without sandbox?\n\n" +
+            "Reason: needs network\n\n" +
+            "```\nprintf paseo\n```",
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("omits the workdir line when the workdir argument is absent", async () => {
       const { runtime } = setupRuntime();
       runtime.setMode(process.cwd(), { fs: "workspace-write" });
