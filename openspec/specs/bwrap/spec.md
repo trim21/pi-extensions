@@ -255,14 +255,90 @@ Bash 工具执行命令时的环境 MUST 由执行层自己的基础值（`HOME`
 - **WHEN** 配置了 `shell.env`
 - **THEN** 只有 bash 工具的进程环境变化，LSP 服务器、gh、codemode 脚本等其它工具的子进程环境不变
 
+### Requirement: 可选的 unix socket syscall 拦截配置
+
+配置 MUST 新增顶层布尔项 `denyUnixSockets`，默认 `false`，全局配置文件、项目配置文件与固定沙箱配置均支持；项目配置覆盖全局配置。只有设为 `true` 且命令实际经 bwrap 执行时才启用过滤器；默认关闭时行为与现状完全一致。
+
+#### Scenario: 默认关闭
+
+- **WHEN** 配置中没有 `denyUnixSockets`
+- **THEN** 解析结果为 `false`，bwrap 命令行不出现 seccomp 参数，沙箱行为与未引入该配置时相同
+
+#### Scenario: 项目配置覆盖全局
+
+- **WHEN** 全局配置 `denyUnixSockets: true`、项目配置 `denyUnixSockets: false`
+- **THEN** 解析结果为 `false`；反向配置时结果为 `true`
+
+#### Scenario: 固定沙箱配置生效
+
+- **WHEN** 子代理固定沙箱声明 `denyUnixSockets: true`
+- **THEN** 该子代理的命令经 bwrap 执行时启用过滤器，且不可在会话内关闭
+
+#### Scenario: 不经过 bwrap 时不启用
+
+- **WHEN** `denyUnixSockets: true` 且 fs 与 network 都为 `allow-all`（或因审批以全权限本地执行）
+- **THEN** 命令不经过 bwrap，也不加载该 seccomp 过滤器
+
+### Requirement: 开启后拒绝 AF_UNIX socket 创建
+
+`denyUnixSockets: true` 时，沙箱内经 bwrap 执行的进程尝试创建 AF_UNIX socket（包括 pathname 与 abstract 两类）MUST 失败并返回 EPERM，从而不能连接宿主进程的文件系统 unix socket（如 screen / tmux / 其它同 uid daemon）。AF_INET、AF_INET6 socket 与进程内 `socketpair` MUST 保持可用；该过滤器与 fs / network 模式正交，block、limited、allow-all 下都生效。
+
+#### Scenario: 不能创建 pathname 或 abstract unix socket
+
+- **WHEN** 开启后沙箱内命令创建 AF_UNIX socket（无论绑定文件路径还是 abstract 名称）
+- **THEN** 创建失败并返回 EPERM，无法连接宿主 /tmp、/run 或其它可见路径上的 daemon socket
+
+#### Scenario: 网络 socket 与 socketpair 不受影响
+
+- **WHEN** 开启后沙箱内命令创建 AF_INET / AF_INET6 socket 或调用 `socketpair(AF_UNIX)`
+- **THEN** 创建成功，`socketpair` 可正常用于进程内 IPC，网络可达性仍由 network 模式决定
+
+#### Scenario: 三个网络模式都生效
+
+- **WHEN** 开启后分别在 network 为 `block`、`limited`、`allow-all` 时执行命令
+- **THEN** 三条经 bwrap 的执行路径都拒绝 AF_UNIX socket
+
+#### Scenario: io_uring 不能绕过
+
+- **WHEN** 开启后沙箱内命令调用 `io_uring_setup`
+- **THEN** 调用失败并返回 EPERM，不能借 `IORING_OP_SOCKET` 等操作绕过 AF_UNIX 拦截；不依赖 io_uring 的工具（含 Node.js 异步文件操作）正常回退并继续工作
+
+### Requirement: 架构门禁与不支持架构的处理
+
+过滤器 MUST 校验 syscall 的来源架构：仅允许原生 x86_64 或 aarch64；32 位 compat 架构与 x86_64 的 x32 syscall MUST 被拒绝，避免换 syscall 表绕过 AF_UNIX 拦截。在无法生成过滤器的宿主架构上启用该配置时 MUST 在执行前以明确错误失败，不能静默放行。
+
+#### Scenario: 非原生架构或被 x32 绕过
+
+- **WHEN** 开启后沙箱内尝试以 32 位兼容或 x32 syscall 创建 AF_UNIX socket
+- **THEN** syscall 被拒绝，不能绕过过滤器
+
+#### Scenario: 不支持的宿主架构 fail closed
+
+- **WHEN** 在不支持生成过滤器的架构上以 `denyUnixSockets: true` 构建沙箱调用
+- **THEN** 直接抛出说明该架构不支持的错误，命令不执行
+
+### Requirement: 预览与实际执行一致
+
+开启过滤器时，预览命令行的 bwrap 参数 MUST 与实际执行逐项一致（包含 seccomp 参数及其 fd 编号）；实际执行时过滤器内容经该 fd 传入 bwrap。`network: "limited"` 经 `nsenter` 前缀执行的路径 MUST 同样能正确把过滤器 fd 交给 bwrap。
+
+#### Scenario: 预览包含 seccomp 参数
+
+- **WHEN** `denyUnixSockets: true` 下执行 `--print-args` 预览
+- **THEN** 输出的 argv 包含 `--seccomp` 与其 fd 编号，与实际 spawn 的 argv 一致
+
+#### Scenario: 经网络栈执行同样生效
+
+- **WHEN** `denyUnixSockets: true` 且 network 为 `limited` 的命令实际执行
+- **THEN** bwrap 仍收到过滤器 fd 并拒绝 AF_UNIX socket，不因前置 `nsenter` 丢失该 fd
+
 ## Implementation
 
 沙箱执行路径：`BwrapRuntime.execute` → `runInSandbox`（`src/bwrap/sandbox.ts`）→ 组装 bwrap 调用（`buildBwrapInvocation`）→ 执行（`execInvocation`），两者都在 `src/bwrap/exec.ts`；`network: "limited"` 模式先经 `createNetworkStack`（`src/bwrap/core.ts`）建网络栈，执行时再由执行层加上 `nsenter` 前缀进入 holder 的 userns + netns。配置解析与 bwrap argv 组装在 `core.ts`，子进程生命周期在 `exec.ts`；`core.ts` 的 `createNetworkStack` 会按需启动 holder / slirp / mihomo，`exec.ts` 不关心配置来源。
 
-- **bwrap argv 组装**：`--new-session --die-with-parent --unshare-user --unshare-pid` 建立独立会话与 user/pid namespace，`--dev /dev --proc /proc` 挂载设备与 procfs，`--ro-bind / /` 只读挂载整个根，然后按配置叠加 `--bind-try`（可写路径，不存在自动忽略）、`--ro-bind-try`（保护目录）、`--tmpfs` / `/dev/null` 覆盖（denyPaths）；指定 uid/gid 时追加 `--uid` / `--gid`，`network: "block"` 追加 `--unshare-net`。完整命令行（含 `nsenter` 前缀）由 `invocationArgv` 一处产出，`--print-args` 预览与实际执行共用它。
+- **bwrap argv 组装**：`--new-session --die-with-parent --unshare-user --unshare-pid` 建立独立会话与 user/pid namespace，`--dev /dev --proc /proc` 挂载设备与 procfs，`--ro-bind / /` 只读挂载整个根，然后按配置叠加 `--bind-try`（可写路径，不存在自动忽略）、`--ro-bind-try`（保护目录）、`--tmpfs` / `/dev/null` 覆盖（denyPaths）；指定 uid/gid 时追加 `--uid` / `--gid`，`network: "block"` 追加 `--unshare-net`；`denyUnixSockets: true` 时追加 `--seccomp 3`，执行层把 `src/bwrap/seccomp-<arch>.bpf`（由 `bin/gen_seccomp.py` / `pixi run gen` 生成）经 fd 3 传给 bwrap。完整命令行（含 `nsenter` 前缀）由 `invocationArgv` 一处产出，`--print-args` 预览与实际执行共用它。
 - **执行路径的错误语义**：`execArgv` 是唯一的子进程生命周期实现——命令以独立进程组启动，超时与取消都终止整组，超时抛 `TimeoutError`（`message` 为 `timeout:<秒>`）、取消抛 `signal.reason`（默认 AbortError）；启动失败立即结束并清掉已排定的超时定时器。沙箱路径的 `execInvocation` 与不经沙箱的 `createLocalBashOperations` 共用它，语义不因网络模式或是否沙箱而变；两边的环境都取自 `shellBaseEnv`。
 - **模式解析**（`resolveBwrap`）：fs 与 network 是两个独立轴；仅当两者都为 `allow-all` 时 `bwrapEnabled` 为 false、命令不经 bwrap 直接本地执行。`readonly` 清空 `writablePaths` 与 `extraWritablePaths`，`workspace-write` 用配置的可写路径，`allow-all` 把整棵根挂成可写（保护绑定随之取消）。headless 会话不强制模式，只在需要用户审批时按拒绝处理（无 UI 可弹框）。Windows 上每条命令都走审批；bwrap 缺失时 fail-closed。
 - **审批**：`dangerouslyDisableSandbox` 命令的判定由 `createApprovalRuleSet`（`src/bwrap/approval-rules.ts`）独占——`evaluate` 给出 allow / deny / 交人审（用 tree-sitter 解析命令并按命令原文做通配匹配，含嵌套 `$(...)` 内的命令；deny 优先、allow 需全链命中、含输出重定向 `>` / `>>` / `&>` / `>&file` 时不自动放行、单条命令上靠后的规则优先）；审批子菜单只列 `pendingPatterns`（候选模式去重后仍未命中 allow 的），候选模式由 BashArity 归一生成（`git checkout main` → `git checkout *`），只用于建议、不参与 `evaluate` 匹配；用户勾选后由 `addAllowRules` 追加并调用注入的 `persist` 落盘。主决策与规则子菜单的对话框返回值契约由 `src/lib/ui.ts` 的 `selectWithOptionalInput` / `selectMultiple` 实现（契约见 `approval-ui`）。规则集的三条协作方（规则 getter、候选模式生成、持久化实现）都由 runtime 注入：规则 getter 让它跟随 `resolved` 的替换（`/bwrap-fs-*` / `/bwrap-network-*`）而不必重建，持久化实现把项目配置文件写回与缓存刷新留在 runtime。
-- **配置加载**：`~/.pi/agent/sandbox.json`（全局）与 `.pi/sandbox.json`（项目）合并，项目优先；fs / network 可用 `/bwrap-fs-*` / `/bwrap-network-*` 命令运行时切换。默认值为 `fs.mode: workspace-write`、`fs.writablePaths: [".", "/tmp"]`、`network.mode: block`、`extraArgs: []`；`bwrapPath`、`network.mihomoPath`、`network.slirp4netnsPath` 可覆盖二进制路径。审批规则可经 `/bwrap-deny-request` 与 `/bwrap-allow-request` 切换本会话的拒绝/放行策略。固定沙箱（子代理 frontmatter 声明的配置）不注册 `/bwrap-*` 命令，避免切模式放宽声明的沙箱。
+- **配置加载**：`~/.pi/agent/sandbox.json`（全局）与 `.pi/sandbox.json`（项目）合并，项目优先；fs / network 可用 `/bwrap-fs-*` / `/bwrap-network-*` 命令运行时切换。默认值为 `fs.mode: workspace-write`、`fs.writablePaths: [".", "/tmp"]`、`network.mode: block`、`extraArgs: []`、`denyUnixSockets: false`；`bwrapPath`、`network.mihomoPath`、`network.slirp4netnsPath` 可覆盖二进制路径。审批规则可经 `/bwrap-deny-request` 与 `/bwrap-allow-request` 切换本会话的拒绝/放行策略。固定沙箱（子代理 frontmatter 声明的配置）不注册 `/bwrap-*` 命令，避免切模式放宽声明的沙箱。
 
 涉及文件：`src/bwrap/core.ts`、`src/bwrap/exec.ts`、`src/bwrap/sandbox.ts`、`src/bwrap/runtime.ts`、`src/lib/ui.ts`。

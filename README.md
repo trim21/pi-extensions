@@ -243,6 +243,9 @@ bash 工具（opencode 风格 `bash`、Claude Code 风格 `Bash`）注册了 `da
   "bwrapPath": "/usr/local/bin/bwrap",
   // 额外 bwrap 参数
   "extraArgs": ["--die-with-parent"],
+  // 开启后加载 seccomp 过滤器：拒绝沙箱内创建 AF_UNIX socket（以及 io_uring_setup），
+  // 阻断经宿主同 uid daemon 的 unix socket（screen/tmux 等）在沙箱外执行命令；默认 false
+  "denyUnixSockets": false,
   // 全权限执行的自动审批规则：命中规则的命令不弹确认框
   // allow 直接放行，deny 直接拒绝；命令用 tree-sitter 解析，
   // 按 BashArity 生成模式（git checkout main → "git checkout *"）
@@ -252,6 +255,8 @@ bash 工具（opencode 风格 `bash`、Claude Code 风格 `Bash`）注册了 `da
   ],
 }
 ```
+
+`denyUnixSockets: true` 时，经 bwrap 执行的命令会加载 `src/bwrap/seccomp-<arch>.bpf`：拒绝 `socket(AF_UNIX)`（pathname 与 abstract）与 `io_uring_setup`（堵 `IORING_OP_SOCKET` 绕过），返回 EPERM；AF_INET / AF_INET6 与 `socketpair` 不受影响，因此与 fs / network 模式正交。默认关闭，因为沙箱内自建 unix socket 的工具/测试会失败；过滤器仅支持 x86_64 / aarch64，其它架构开启该配置会直接报错。BPF 由 `pixi run gen`（`bin/gen_seccomp.py`，libseccomp）生成，修改生成器后需重新生成并提交 `seccomp-*.bpf`。
 
 `dangerouslyDisableSandbox: true` 的审批流程：先按 `approvalRules` 匹配（含嵌套 `$(...)` 内的命令，规则后写优先），命中 allow/deny 直接放行/拒绝，未命中才弹确认框。含文件输出重定向（`>` / `>>` / `&>` 等）的命令即使命令规则全匹配也不会自动放行，避免 `echo *` 把 `echo '' > file` 带过；管道（`echo | tail`）和 fd 复制（`2>&1`）不受影响。
 

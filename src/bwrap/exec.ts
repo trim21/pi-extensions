@@ -9,13 +9,17 @@
  */
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access as fsAccess } from "node:fs/promises";
+import { access as fsAccess, open, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { type BashOperations, getShellConfig } from "@earendil-works/pi-coding-agent";
 
 import { buildBwrapArgs, findBwrap, type ResolvedBwrap } from "./core.js";
 import type { NetworkStack } from "./network-stack.js";
+import { loadDenyUnixSocketFilter } from "./seccomp.js";
 
 /** 命令超时错误：name=TimeoutError（对齐标准错误分类），message 保留 timeout:N 格式。 */
 export class TimeoutError extends Error {
@@ -39,6 +43,8 @@ export interface BwrapInvocation {
   env: Record<string, string>;
   /** network limited 模式：命令需先经 nsenter 进入 holder 的 netns。 */
   needsNetworkStack: boolean;
+  /** denyUnixSockets 开启时的 seccomp BPF 字节；undefined 表示未启用。 */
+  seccomp?: Uint8Array;
 }
 
 /**
@@ -75,6 +81,9 @@ export async function buildBwrapInvocation(
   command: string,
   extraEnv?: Readonly<Record<string, string>>,
 ): Promise<BwrapInvocation> {
+  const seccomp = resolved.denyUnixSockets
+    ? await loadDenyUnixSocketFilter(process.arch)
+    : undefined;
   return {
     // 沙箱内不透传 PATH，execvp 的默认路径可能找不到 bash（如 NixOS），故在父进程解析绝对路径
     shell: getShellConfig().shell,
@@ -92,6 +101,7 @@ export async function buildBwrapInvocation(
     command,
     env: shellBaseEnv(extraEnv),
     needsNetworkStack: resolved.network === "limited",
+    ...(seccomp !== undefined && { seccomp }),
   };
 }
 
@@ -162,13 +172,22 @@ export function execArgv(
   argv: string[],
   env: Readonly<Record<string, string>>,
   options: ExecOptions,
+  extraStdioFd?: number,
 ): Promise<{ exitCode: number | null }> {
-  const child = spawn(argv[0], argv.slice(1), {
-    cwd: options.cwd,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env,
-  });
+  const child =
+    extraStdioFd === undefined
+      ? spawn(argv[0], argv.slice(1), {
+          cwd: options.cwd,
+          detached: true,
+          stdio: ["ignore", "pipe", "pipe"],
+          env,
+        })
+      : spawn(argv[0], argv.slice(1), {
+          cwd: options.cwd,
+          detached: true,
+          stdio: ["ignore", "pipe", "pipe", extraStdioFd],
+          env,
+        });
 
   return new Promise<{ exitCode: number | null }>((resolve, reject) => {
     let timedOut = false;
@@ -196,8 +215,12 @@ export function execArgv(
       return true;
     };
 
-    child.stdout.on("data", options.onData);
-    child.stderr.on("data", options.onData);
+    if (child.stdout !== null) {
+      child.stdout.on("data", options.onData);
+    }
+    if (child.stderr !== null) {
+      child.stderr.on("data", options.onData);
+    }
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
     child.once("error", (error) => {
@@ -231,18 +254,38 @@ export function execArgv(
  * 执行一次组装好的 bwrap 调用：需要网络栈时自动前置 `nsenter` 前缀，其余交给
  * `execArgv`（与本地路径共用的 spawn 实现）。
  */
-export function execInvocation(
+export async function execInvocation(
   invocation: BwrapInvocation,
   options: ExecInvocationOptions,
 ): Promise<{ exitCode: number | null }> {
   if (invocation.needsNetworkStack && options.holderPid === undefined) {
-    return Promise.reject(new Error("Network stack is not initialized for network limited mode"));
+    throw new Error("Network stack is not initialized for network limited mode");
   }
   const argv = invocationArgv(
     invocation,
     invocation.needsNetworkStack ? options.holderPid : undefined,
   );
-  return execArgv(argv, invocation.env, options);
+  if (invocation.seccomp === undefined) {
+    return execArgv(argv, invocation.env, options);
+  }
+  const filterPath = join(tmpdir(), `pi-bwrap-seccomp-${randomUUID()}.bpf`);
+  await writeFile(filterPath, invocation.seccomp, { mode: 0o600, flag: "wx" });
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(filterPath, "r");
+    await rm(filterPath, { force: true });
+    // execArgv 同步完成 spawn 后才返回 Promise：spawn 后即可关闭父进程 fd，
+    // 子进程继承的 fd 3 仍指向该临时文件。
+    const pending = execArgv(argv, invocation.env, options, handle.fd);
+    await handle.close();
+    handle = undefined;
+    return await pending;
+  } finally {
+    if (handle !== undefined) {
+      await handle.close();
+    }
+    await rm(filterPath, { force: true });
+  }
 }
 
 /** 两条路径共用的执行前检查：目录必须存在，已中断则不再启动进程。 */

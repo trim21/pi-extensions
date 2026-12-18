@@ -498,6 +498,89 @@ describe.skipIf(!sandbox)("runInSandbox（真实 bwrap）", () => {
     expect(() => readFileSync(join(directory, "nope.txt"), "utf8")).toThrow();
   }, 60000);
 
+  it("denyUnixSockets：拒绝 AF_UNIX 与 io_uring，AF_INET/socketpair/Node async fs 正常，默认关闭时不拦", async ({
+    tempDirs,
+  }) => {
+    const directory = workspace(tempDirs);
+    const configPath = config(directory, {
+      fs: { mode: "workspace-write", writablePaths: ["."] },
+      denyUnixSockets: true,
+    });
+    const defaultConfigPath = join(directory, "default-sandbox.json");
+    writeFileSync(
+      defaultConfigPath,
+      JSON.stringify({
+        fs: { mode: "workspace-write", writablePaths: ["."] },
+        denyUnixSockets: false,
+      }),
+    );
+    let defaultOutput = "";
+    const defaultResult = await runSandboxCommand({
+      workspace: directory,
+      command: `python3 -c 'import socket; socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); print("unix-ok")'`,
+      configPath: defaultConfigPath,
+      onData: (data) => {
+        defaultOutput += data.toString();
+      },
+    });
+    expect(defaultResult.exitCode).toBe(0);
+    expect(defaultOutput).toContain("unix-ok");
+
+    const probe = join(directory, "probe.py");
+    writeFileSync(
+      probe,
+      [
+        "import ctypes, socket",
+        "try:",
+        "    socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)",
+        "except OSError as e:",
+        '    print("unix", e.errno)',
+        "else:",
+        '    print("unix ok")',
+        "socket.socket(socket.AF_INET, socket.SOCK_STREAM).close()",
+        'print("inet ok")',
+        "a, b = socket.socketpair()",
+        "a.close(); b.close()",
+        'print("socketpair ok")',
+        "libc = ctypes.CDLL(None, use_errno=True)",
+        "libc.syscall.restype = ctypes.c_long",
+        "buf = ctypes.create_string_buffer(120)",
+        'print("uring", libc.syscall(425, 8, buf), ctypes.get_errno())',
+      ].join("\n"),
+    );
+    let output = "";
+    const result = await runSandboxCommand({
+      workspace: directory,
+      command: "python3 probe.py",
+      configPath,
+      onData: (data) => {
+        output += data.toString();
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(output).toContain("unix 1");
+    expect(output).toContain("inet ok");
+    expect(output).toContain("socketpair ok");
+    expect(output).toContain("uring -1 1");
+
+    const nodeProbe = join(directory, "node-probe.cjs");
+    writeFileSync(
+      nodeProbe,
+      `const fs = require("node:fs");\nfs.promises.readFile(${JSON.stringify(probe)}, "utf8").then(() => console.log("node-ok"));\n`,
+    );
+    let nodeOutput = "";
+    const nodeResult = await runSandboxCommand({
+      workspace: directory,
+      command: `'${process.execPath}' node-probe.cjs`,
+      configPath,
+      onData: (data) => {
+        nodeOutput += data.toString();
+      },
+    });
+    expect(nodeResult.exitCode).toBe(0);
+    expect(nodeOutput).toContain("node-ok");
+  }, 60000);
+
   it("workspace-write 下宿主工作区之外的路径仍然只读", async ({ tempDirs }) => {
     const directory = workspace(tempDirs);
     const outside = workspace(tempDirs);
@@ -614,6 +697,37 @@ describe("命令行预览与实际执行一致", () => {
     });
 
     expect(preview.needsNetworkStack).toBe(false);
+    expect(preview.argv).not.toContain("--seccomp");
+    expect(result.exitCode).toBe(0);
+    expect(output.trim().split("\n")).toEqual(preview.argv);
+  }, 30000);
+
+  it("denyUnixSockets：预览和实际 argv 都包含 --seccomp 3", async ({ tempDirs }) => {
+    const directory = workspace(tempDirs);
+    const strategy = loadSandboxConfig({
+      workspace: directory,
+      configPath: config(directory, {
+        fs: { mode: "workspace-write", writablePaths: ["."] },
+        bwrapPath: fakeBwrap(directory),
+        denyUnixSockets: true,
+      }),
+    });
+
+    const preview = await previewSandboxCommand(strategy, {
+      workspace: directory,
+      command: "echo 1",
+    });
+    expect(preview.argv).toContain("--seccomp");
+    expect(preview.argv[preview.argv.indexOf("--seccomp") + 1]).toBe("3");
+
+    let output = "";
+    const result = await runInSandbox(strategy, {
+      workspace: directory,
+      command: "echo 1",
+      onData: (data) => {
+        output += data.toString();
+      },
+    });
     expect(result.exitCode).toBe(0);
     expect(output.trim().split("\n")).toEqual(preview.argv);
   }, 30000);
