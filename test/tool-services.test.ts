@@ -134,6 +134,7 @@ describe("createToolServices 注入 shell env", () => {
     fs: { mode: "allow-all", writablePaths: [], extraWritablePaths: [], denyPaths: [] },
     network: { mode: "allow-all", allowlist: [] },
     extraArgs: [],
+    denyUnixSockets: false,
   };
   let agentDir: string;
 

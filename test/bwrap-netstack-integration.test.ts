@@ -309,6 +309,42 @@ describe.skipIf(process.env.RUN_NETSTACK_INTEGRATION !== "1")("NetworkStack inte
     }
   }, 60000);
 
+  // 回归：denyUnixSockets 的 seccomp fd 3 必须穿过 nsenter 前缀到达 bwrap。
+  it("passes the seccomp filter through nsenter in limited mode", async () => {
+    const secured = resolveBwrap(
+      completeBwrapConfig({
+        fs: { mode: "workspace-write" },
+        network: { mode: "limited" },
+        denyUnixSockets: true,
+      }),
+    );
+    const stack = await startNetworkStack({
+      allowlist: [],
+      dnsServers: process.env.NETSTACK_DNS ? [process.env.NETSTACK_DNS] : await resolveDnsServers(),
+      mihomoPath: findMihomo(),
+      slirp4netnsPath: findSlirp4netns(),
+    });
+    try {
+      const invocation = await buildBwrapInvocation(
+        secured,
+        WORKSPACE,
+        `python3 -c 'import socket; socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)'`,
+      );
+      let out = "";
+      const result = await execInvocation(invocation, {
+        cwd: WORKSPACE,
+        holderPid: stack.holderPid,
+        onData: (data: Buffer) => {
+          out += data.toString();
+        },
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(out).toMatch(/PermissionError|Operation not permitted/u);
+    } finally {
+      await stack.stop();
+    }
+  }, 60000);
+
   // 回归：正常停栈必须报告「这次是我们停的」，且重复调用幂等——正常路径要注销 GC 兜底，
   // 否则对象被回收后会再对可能已被内核复用的 pid 发一次信号。
   it("reports a normal stop without diagnostics and is idempotent", async () => {

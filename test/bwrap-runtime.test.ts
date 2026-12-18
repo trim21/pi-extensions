@@ -984,6 +984,7 @@ describe("BwrapRuntime", () => {
         fs: { mode: "readonly", writablePaths: [], extraWritablePaths: [], denyPaths: [] },
         network: { mode: "block", allowlist: [] },
         extraArgs: [],
+        denyUnixSockets: false,
       };
       const { pi } = setupRuntime(createRequestPolicy(), config);
       const notice = broadcastSandboxNotice(pi);
@@ -1046,6 +1047,7 @@ describe("BwrapRuntime", () => {
         fs: { mode: "readonly", writablePaths: [], extraWritablePaths: [], denyPaths: [] },
         network: { mode: "block", allowlist: [] },
         extraArgs: [],
+        denyUnixSockets: false,
       };
       const { runtime, pi } = setupRuntime(createRequestPolicy(), config);
       const notice = startSession(runtime, pi, [
@@ -1188,6 +1190,7 @@ describe("BwrapRuntime", () => {
       },
       network: { mode: "block", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     };
 
     it("registers no bwrap commands so the sandbox cannot be loosened", () => {
@@ -1205,6 +1208,25 @@ describe("BwrapRuntime", () => {
           ctx: fullAccessContext({}),
         }),
       ).rejects.toThrow(/User denied unsandboxed execution/);
+    });
+
+    it("passes denyUnixSockets from the declared config to bwrap operations", async () => {
+      const { runtime } = setupRuntime(createRequestPolicy(), {
+        ...readonlyConfig,
+        denyUnixSockets: true,
+      });
+      bwrapOpsCreateMock.mockClear();
+      const result = await runtime.execute({
+        toolCallId: "test",
+        command: "printf fixed",
+        ctx: {
+          cwd: process.cwd(),
+          hasUI: true,
+          sessionManager: { getSessionId: () => "test-session" },
+        } as never,
+      });
+      expect(result).toMatchObject({ exitCode: 0, output: "fixed" });
+      expect(bwrapOpsCreateMock.mock.calls.at(-1)?.[0]).toMatchObject({ denyUnixSockets: true });
     });
 
     it("runs under the declared config and omits the escape hatch hint", async () => {
@@ -1235,6 +1257,7 @@ describe("describeSandbox", () => {
     },
     network: { mode: "block", allowlist: [] },
     extraArgs: [],
+    denyUnixSockets: false,
   };
   function render(overrides: Partial<BwrapConfig>, unsandboxed = false): string | undefined {
     return describeSandbox(resolveBwrap({ ...baseConfig, ...overrides }), unsandboxed);

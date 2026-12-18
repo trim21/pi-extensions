@@ -53,6 +53,7 @@ src/
 ├── lib/          # 跨扩展共享工具（cli、path、pendant、ui、write-guard、tool-bus、tools-config、tool-registration、tool-services、tool-units、bash-tool、abort）
 └── *.ts          # 单文件模块（session-name、spawn-agent、vision-agent 等）
 test/             # Vitest 测试，文件与 src 对应
+bin/              # 辅助脚本（如 gen_seccomp.py，经 pixi 运行）
 ```
 
 - **所有工具由 `src/index.ts` 一个入口注册**（`pi.extensions` 只列它 + `session-name` + `system-prompt`）：pi 给每个扩展入口单独的模块图，集中在一处才有唯一的配置求值点，也才能让同入口的模块直接调用别的工具。
@@ -71,3 +72,7 @@ test/             # Vitest 测试，文件与 src 对应
 - 工具 `execute` 返回的 `details.pendant` 是本仓库 UI 约定（非 pi 官方 schema），可折叠 markdown 面板，类型定义在 `src/lib/pendant.ts`，统一从 `./lib/pendant.js` 导入，禁止内联字面量。
 - 修改扩展后需重启 pi agent 才能生效。
 - 开发 pi 扩展遇到 API / SDK 问题，参考 pi 主仓库 `/srv/ssd-1/projects/github/earendil-works/pi`（`AGENTS.md`、`packages/coding-agent/src/`、`extensions/`）。
+
+## 其他工具
+
+- `pixi` 环境用于生成 seccomp BPF：`pixi run gen` 执行 `bin/gen_seccomp.py`，产物为 `src/bwrap/seccomp-*.bpf`（可用 `--arch x86_64|aarch64` 指定目标架构）。

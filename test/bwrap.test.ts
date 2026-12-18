@@ -76,6 +76,7 @@ describe("resolveBwrap", () => {
       },
       network: { mode: "allow-all", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     });
 
     expect(resolved.fs).toBe("workspace-write");
@@ -94,6 +95,7 @@ describe("resolveBwrap", () => {
       },
       network: { mode: "block", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     });
 
     expect(resolved.bwrapEnabled).toBe(true);
@@ -110,6 +112,7 @@ describe("resolveBwrap", () => {
       },
       network: { mode: "allow-all", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     });
 
     expect(resolved.bwrapEnabled).toBe(true);
@@ -127,6 +130,7 @@ describe("resolveBwrap", () => {
       },
       network: { mode: "block", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     });
 
     expect(resolved.bwrapEnabled).toBe(true);
@@ -143,6 +147,7 @@ describe("resolveBwrap", () => {
       },
       network: { mode: "allow-all", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     });
 
     expect(resolved.bwrapEnabled).toBe(false);
@@ -161,7 +166,9 @@ describe("completeBwrapConfig", () => {
       },
       network: { mode: "block", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     });
+    expect(config.denyUnixSockets).toBe(false);
   });
 
   it("keeps declared extraWritablePaths over the defaults", () => {
@@ -181,6 +188,7 @@ describe("buildBwrapArgs", () => {
     extraArgs: [],
     networkAllowlist: [],
     approvalRules: [],
+    denyUnixSockets: false,
   };
 
   it("binds writable '.' to the workspace argument, not the exec cwd", async () => {
@@ -227,6 +235,15 @@ describe("buildBwrapArgs", () => {
     expect(args.slice(index, index + 4)).toEqual(["--uid", String(uid), "--gid", String(gid)]);
   });
 
+  it("passes --seccomp 3 when denyUnixSockets is enabled", async () => {
+    const args = await buildBwrapArgs({ ...base, denyUnixSockets: true }, "/ws");
+    expect(args).toContain("--seccomp");
+    expect(args.slice(-2)).toEqual(["--seccomp", "3"]);
+
+    const disabled = await buildBwrapArgs(base, "/ws");
+    expect(disabled).not.toContain("--seccomp");
+  });
+
   it("keeps extra writable paths as-is", async () => {
     const args = await buildBwrapArgs({ ...base, extraWritablePaths: ["/data/x"] }, "/ws");
 
@@ -260,6 +277,7 @@ describe("buildBwrapArgs", () => {
       },
       network: { mode: "block", allowlist: [] },
       extraArgs: [],
+      denyUnixSockets: false,
     });
     const args = await buildBwrapArgs(resolved, "/ws");
 

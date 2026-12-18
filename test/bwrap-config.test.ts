@@ -35,7 +35,22 @@ describe("loadBwrapConfig", () => {
       network: { mode: "allow-all", allowlist: [] },
       extraArgs: [],
       approvalRules: [],
+      denyUnixSockets: false,
     });
+  });
+
+  it("merges denyUnixSockets with project precedence", async ({ tempDirs }) => {
+    const { directory, global, project } = await configPaths(tempDirs);
+    await writeFile(global, JSON.stringify({ denyUnixSockets: true }));
+    expect(loadBwrapConfig(directory, { global, project }).denyUnixSockets).toBe(true);
+
+    await writeFile(project, JSON.stringify({ denyUnixSockets: false }));
+    expect(loadBwrapConfig(directory, { global, project }).denyUnixSockets).toBe(false);
+  });
+
+  it("fills denyUnixSockets from non-file config sources", () => {
+    expect(completeBwrapConfig({}).denyUnixSockets).toBe(false);
+    expect(completeBwrapConfig({ denyUnixSockets: true }).denyUnixSockets).toBe(true);
   });
 
   it("raises for malformed JSON", async ({ tempDirs }) => {
@@ -103,6 +118,7 @@ describe("loadBwrapConfig", () => {
       network: { mode: "limited", allowlist: [] },
       extraArgs: [],
       approvalRules: [],
+      denyUnixSockets: false,
     });
   });
 

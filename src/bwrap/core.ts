@@ -76,6 +76,7 @@ const bwrapConfigProperties = {
   bwrapPath: Type.Optional(Type.String()),
   extraArgs: Type.Array(Type.String()),
   approvalRules: Type.Optional(Type.Array(approvalRuleSchema)),
+  denyUnixSockets: Type.Boolean(),
 };
 
 // 配置文件容忍未知字段：schema 之外的字段（如新版本扩展新增的配置）会被忽略，
@@ -96,6 +97,7 @@ export const bwrapConfigFileSchema = Type.Object(
     bwrapPath: Type.Optional(Type.String()),
     extraArgs: Type.Optional(Type.Array(Type.String())),
     approvalRules: Type.Optional(Type.Array(approvalRuleSchema)),
+    denyUnixSockets: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: true },
 );
@@ -120,6 +122,8 @@ export interface ResolvedBwrap {
   slirp4netnsPath?: string;
   /** 全权限执行的自动审批规则（allow/deny 命令模式）。 */
   approvalRules: ApprovalRule[];
+  /** 启用 seccomp 过滤器拒绝沙箱内创建 AF_UNIX socket 与 io_uring（默认 false）。 */
+  denyUnixSockets: boolean;
 }
 
 const DEFAULT_CONFIG: BwrapConfig = {
@@ -134,6 +138,7 @@ const DEFAULT_CONFIG: BwrapConfig = {
     allowlist: [],
   },
   extraArgs: [],
+  denyUnixSockets: false,
 };
 
 export function resolveBwrap(config: BwrapConfig): ResolvedBwrap {
@@ -157,6 +162,7 @@ export function resolveBwrap(config: BwrapConfig): ResolvedBwrap {
     mihomoPath: config.network.mihomoPath,
     slirp4netnsPath: config.network.slirp4netnsPath,
     approvalRules: config.approvalRules ?? [],
+    denyUnixSockets: config.denyUnixSockets,
   };
 }
 
@@ -191,6 +197,7 @@ function deepMerge(base: BwrapConfig, overrides: BwrapConfigFile): BwrapConfig {
     bwrapPath: overrides.bwrapPath ?? base.bwrapPath,
     extraArgs: overrides.extraArgs ?? base.extraArgs,
     approvalRules: [...(base.approvalRules ?? []), ...(overrides.approvalRules ?? [])],
+    denyUnixSockets: overrides.denyUnixSockets ?? base.denyUnixSockets,
   };
 }
 
@@ -446,6 +453,9 @@ export async function buildBwrapArgs(resolved: ResolvedBwrap, cwd: string): Prom
       const realGitDir = await realpathOrSelf(gitDir);
       args.push("--ro-bind-try", realGitDir, realGitDir);
     }
+  }
+  if (resolved.denyUnixSockets) {
+    args.push("--seccomp", "3");
   }
   args.push(...resolved.extraArgs);
   return args;
