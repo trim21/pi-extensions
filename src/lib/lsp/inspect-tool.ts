@@ -280,7 +280,7 @@ export function registerLspInspectTools(bus: ToolBus, service: LspService): void
       name: "lsp-find-definition",
       label: "Lsp Find Definition",
       description:
-        "Find where a code symbol is defined via LSP. Returns 1-based path:line:col locations with source line snippets.",
+        "Find where a code symbol is defined via LSP, following imports, re-exports and aliases. Use when you see a usage or import and need the declaring file (including dependency sources), or when lsp-inspect hover is truncated. Read-only; returns 1-based path:line:col locations with source line snippets.",
       promptSnippet: "Find symbol definitions via LSP",
       promptGuidelines: [FIND_DEFINITION_PROMPT],
       parameters: POSITION_SCHEMA,
@@ -337,7 +337,7 @@ export function registerLspInspectTools(bus: ToolBus, service: LspService): void
       name: "lsp-find-reference",
       label: "Lsp Find Reference",
       description:
-        "Find all references to a code symbol across the workspace via LSP (includes the declaration). Grouped by file with 1-based line:col and source snippets.",
+        "Find all semantic references to a code symbol across the workspace via LSP (declaration included), grouped by file with 1-based line:col and source snippets. Use before changing a signature or renaming to preview the blast radius. Read-only; text output may truncate.",
       promptSnippet: "Find symbol references via LSP",
       promptGuidelines: [FIND_REFERENCE_PROMPT],
       parameters: POSITION_SCHEMA,
@@ -395,7 +395,7 @@ export function registerLspInspectTools(bus: ToolBus, service: LspService): void
       name: "lsp-inspect",
       label: "Lsp Inspect",
       description:
-        "Get hover information (type signature, documentation) for a code symbol via LSP. Content is passed through from the language server.",
+        "Get hover information (type signature, struct fields, documentation) for a code symbol via LSP without opening the file. Server-provided content may elide long definitions with '...'; use lsp-find-definition and Read for the full source.",
       promptSnippet: "Get hover info for a symbol via LSP",
       promptGuidelines: [INSPECT_PROMPT],
       parameters: POSITION_SCHEMA,
