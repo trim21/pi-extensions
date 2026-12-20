@@ -71,7 +71,8 @@ export function registerLspRenameTool(
   bus.register({
     name: "lsp-rename",
     label: "Lsp Rename",
-    description: "Rename a code symbol and update all references across the workspace via LSP",
+    description:
+      "Rename a code symbol and update all references across the workspace via LSP. Writes the affected files and returns per-file diffs plus post-rename diagnostics; use lsp-find-reference first to confirm scope.",
     promptSnippet: "Workspace-wide symbol rename via LSP",
     promptGuidelines: [LSP_RENAME_PROMPT],
     parameters: z.object({
