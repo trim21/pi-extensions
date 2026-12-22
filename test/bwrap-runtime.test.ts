@@ -42,7 +42,7 @@ const { localOpsCreateMock, bwrapOpsCreateMock } = vi.hoisted(() => ({
   bwrapOpsCreateMock: vi.fn(),
 }));
 
-import { type BwrapConfig, resolveBwrap } from "../src/bwrap/core.js";
+import type { BwrapConfig } from "../src/bwrap/core.js";
 import {
   ALLOW_ONCE,
   BACK,
@@ -1259,7 +1259,7 @@ describe("BwrapRuntime", () => {
       expect(bwrapOpsCreateMock.mock.calls.at(-1)?.[0]).toMatchObject({ denyUnixSockets: true });
     });
 
-    it("runs under the declared config and omits the escape hatch hint", async () => {
+    it("runs under the declared config with only the sandbox reminder", async () => {
       const { runtime } = setupRuntime(createRequestPolicy(), readonlyConfig);
       const result = await runtime.execute({
         toolCallId: "test",
@@ -1271,88 +1271,19 @@ describe("BwrapRuntime", () => {
         } as never,
       });
       expect(result).toMatchObject({ exitCode: 0, output: "fixed" });
-      expect(result.sandboxHint).toContain("the filesystem is read-only");
-      expect(result.sandboxHint).not.toContain("dangerouslyDisableSandbox");
+      expect(result.sandboxHint).toBe("Warning: This command ran in a sandbox.");
     });
   });
 });
 
 describe("describeSandbox", () => {
-  const baseConfig: BwrapConfig = {
-    fs: {
-      mode: "workspace-write",
-      writablePaths: [".", "/tmp"],
-      extraWritablePaths: [],
-      denyPaths: [],
-    },
-    network: { mode: "block", allowlist: [] },
-    extraArgs: [],
-    denyUnixSockets: false,
-  };
-  function render(overrides: Partial<BwrapConfig>, unsandboxed = false): string | undefined {
-    return describeSandbox(resolveBwrap({ ...baseConfig, ...overrides }), unsandboxed);
-  }
-
-  it("reports the default write boundary: / read-only, /tmp/ and ./ writable, ./.git/ read-only", () => {
-    expect(render({})).toMatchInlineSnapshot(`
-      "Warning: This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
-    `);
-  });
-
-  it("reports read-only mode as a read-only filesystem", () => {
-    expect(render({ fs: { ...baseConfig.fs, mode: "readonly" } })).toMatchInlineSnapshot(`
-      "Warning: This command ran in a sandbox: the filesystem is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
-    `);
-  });
-
-  it("reports fs allow-all as a fully writable filesystem", () => {
-    expect(render({ fs: { ...baseConfig.fs, mode: "allow-all" } })).toContain(
-      "the filesystem is fully writable",
+  it("returns the single-line reminder for sandboxed commands", () => {
+    expect(describeSandbox(false)).toMatchInlineSnapshot(
+      `"Warning: This command ran in a sandbox."`,
     );
-  });
-
-  it("omits the unsandboxed escape hatch for a fixed sandbox", () => {
-    const hint = describeSandbox(
-      resolveBwrap({ ...baseConfig, fs: { ...baseConfig.fs, mode: "readonly" } }),
-      false,
-      true,
-    );
-    expect(hint).toContain("the filesystem is read-only");
-    expect(hint).not.toContain("dangerouslyDisableSandbox");
-  });
-
-  it("separates unrestricted network from an allowlist", () => {
-    expect(render({ network: { mode: "allow-all", allowlist: [] } })).toContain(
-      "network access is unrestricted",
-    );
-    expect(render({ network: { mode: "limited", allowlist: ["example.com"] } })).toContain(
-      "network access is limited to a white list",
-    );
-    // allowlist 域名不出现在提示里
-    expect(render({ network: { mode: "limited", allowlist: ["example.com"] } })).not.toContain(
-      "example.com",
-    );
-  });
-
-  it("ignores configured extra writable paths: the hint describes the default layout", () => {
-    expect(
-      render({
-        fs: {
-          ...baseConfig.fs,
-          writablePaths: ["."],
-          extraWritablePaths: ["/data", "sub", "~/cache"],
-        },
-      }),
-    ).toMatchInlineSnapshot(`
-      "Warning: This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
-    `);
   });
 
   it("returns no hint when the command ran outside the sandbox", () => {
-    expect(render({}, true)).toBeUndefined();
-    expect(render({ fs: { ...baseConfig.fs, mode: "allow-all" } }, true)).toBeUndefined();
+    expect(describeSandbox(true)).toBeUndefined();
   });
 });
