@@ -10,6 +10,8 @@
  *   outside paths are rejected outright, with no approval path.
  * - `/bwrap-deny-request` (non-sandbox request policy) refuses outside writes
  *   outright, with the same error as the user picking "Block".
+ * - `/bwrap-yolo` (YOLO mode) allows outside writes without asking, still
+ *   rechecking the file fingerprint before the write proceeds.
  *
  * Callers have already parsed their tool arguments and computed the result, so the
  * guard takes the resolved pieces: the raw target path and the mutation (the file's
@@ -164,6 +166,13 @@ export async function guardWriteAccess(
   // 放在 win32 / 无 UI 分支之前，策略优先级高于各平台的降级路径。
   if (opts.policy.deniesRequests()) {
     throw new Error(`user deny ${opts.toolName}: blocked`);
+  }
+
+  // YOLO 模式跳过审批（不依赖 UI，headless / codemode / Windows 同样放行），
+  // 但仍复查磁盘指纹，避免按过期内容覆盖别的改动。
+  if (opts.policy.yoloRequests()) {
+    await requireApprovedContentStillCurrent(opts);
+    return;
   }
 
   // codemode 内不弹审批：那次嵌套调用只经 codemode 暴露，弹不了框，因此直接失败并提示直调

@@ -22,7 +22,12 @@ import { fenceCodeBlock, uiSectionSeparator } from "../lib/markdown.js";
 import { isUnknownArray } from "../lib/narrow.js";
 import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { formatDisplayPath } from "../lib/path.js";
-import { createRequestPolicy, type RequestPolicy } from "../lib/request-policy.js";
+import {
+  createRequestPolicy,
+  REQUEST_POLICY_MODES,
+  type RequestPolicy,
+  type RequestPolicyMode,
+} from "../lib/request-policy.js";
 import {
   createSandboxNotice,
   SANDBOX_NOTICE_CHANNEL,
@@ -287,10 +292,19 @@ const SANDBOX_STATE_ENTRY = "bwrap:sandbox-state";
 const sandboxStateSchema = Type.Object({
   fs: Type.Optional(stringEnum(FS_MODES)),
   network: Type.Optional(stringEnum(NETWORK_MODES)),
+  requestPolicy: Type.Optional(stringEnum(REQUEST_POLICY_MODES)),
+  /** 旧版本记录字段：只在读取旧会话时兼容，新写入用 `requestPolicy`。 */
   denyRequests: Type.Optional(Type.Boolean()),
 });
 
 type SandboxState = Static<typeof sandboxStateSchema>;
+
+function requestPolicyFromState(state: SandboxState | undefined): RequestPolicyMode {
+  if (state?.requestPolicy !== undefined) {
+    return state.requestPolicy;
+  }
+  return state?.denyRequests === true ? "deny" : "ask";
+}
 
 function findSandboxState(branch: readonly SessionEntry[]): SandboxState | undefined {
   for (let index = branch.length - 1; index >= 0; index -= 1) {
@@ -434,7 +448,7 @@ export class BwrapRuntime {
       // 固定沙箱不接受会话里恢复的模式：它由声明配置决定，放宽会破坏隔离。
       const state =
         this.config === undefined ? findSandboxState(ctx.sessionManager.getBranch()) : undefined;
-      this.policy.setDenyRequests(state?.denyRequests ?? false);
+      this.policy.setMode(requestPolicyFromState(state));
       if (process.platform === "win32") {
         // Windows 没有 bubblewrap：不做 bwrap 检测、不显示 bwrap 状态，
         // 每条 bash 命令在 execute 时逐条人工审批，模型无需知道 bwrap 的存在。
@@ -553,7 +567,7 @@ export class BwrapRuntime {
       if (decision === "deny") {
         throw new Error(`Command denied by bwrap approval rule: ${request.command}`);
       }
-      if (decision === undefined) {
+      if (decision === undefined && !this.policy.yoloRequests()) {
         userChoseSandbox =
           (await this.approveFullAccess(
             request.ctx,
@@ -916,6 +930,13 @@ export class BwrapRuntime {
         description: "Require user approval for unsandboxed execution requests again",
         flags: Type.Object({}),
       },
+      "bwrap-yolo": {
+        name: "bwrap-yolo",
+        usage: "",
+        description:
+          "Allow unsandboxed execution requests and writes outside the workspace without approval (YOLO)",
+        flags: Type.Object({}),
+      },
     } as const satisfies Record<string, CommandSpec<TObject>>;
 
     pi.registerCommand("bwrap", {
@@ -962,15 +983,16 @@ export class BwrapRuntime {
       });
     }
 
-    for (const [name, deny] of [
-      ["bwrap-deny-request", true],
-      ["bwrap-allow-request", false],
+    for (const [name, mode] of [
+      ["bwrap-deny-request", "deny"],
+      ["bwrap-allow-request", "ask"],
+      ["bwrap-yolo", "yolo"],
     ] as const) {
       pi.registerCommand(name, {
         description: specs[name].description,
         handler: (args, ctx) =>
           this.runCommand(pi, specs[name], args, ctx, (commandCtx) =>
-            this.setDenyRequests(pi, deny, commandCtx),
+            this.setRequestPolicy(pi, mode, commandCtx),
           ),
       });
     }
@@ -985,7 +1007,7 @@ export class BwrapRuntime {
     pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
       fs: runtime.fs,
       network: runtime.network,
-      denyRequests: this.policy.deniesRequests(),
+      requestPolicy: this.policy.mode(),
     });
     ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("accent", this.statusLabel(runtime)));
     notifyChange(ctx, change);
@@ -1040,7 +1062,12 @@ export class BwrapRuntime {
         "Sandbox: unsandboxed execution is currently denied by the user; `dangerouslyDisableSandbox` and writes outside the workspace are refused without approval.",
       );
     }
-    if (!ctx.hasUI) {
+    if (this.policy.yoloRequests()) {
+      lines.push(
+        "Sandbox: YOLO mode is on; unsandboxed execution requests and writes outside the workspace are allowed without approval.",
+      );
+    }
+    if (!ctx.hasUI && !this.policy.yoloRequests()) {
       lines.push(
         "Sandbox: this headless session cannot ask for approval; commands that require it are denied.",
       );
@@ -1048,27 +1075,38 @@ export class BwrapRuntime {
     return lines;
   }
 
-  /** 状态行文案：两轴模式 + 非沙盒请求策略（拒绝时标注，便于解释模型的请求为何被拒）。 */
+  /** 状态行文案：两轴模式 + 非沙盒请求策略（便于解释模型的请求为何被拒或直接放行）。 */
   private statusLabel(runtime: ResolvedBwrap): string {
-    return `bwrap: fs=${runtime.fs} net=${runtime.network}${this.policy.deniesRequests() ? " (requests denied)" : ""}`;
+    const suffix = this.policy.deniesRequests()
+      ? " (requests denied)"
+      : this.policy.yoloRequests()
+        ? " (YOLO)"
+        : "";
+    return `bwrap: fs=${runtime.fs} net=${runtime.network}${suffix}`;
   }
 
   /**
-   * 切换非沙盒请求策略：拒绝时模型的提权请求（bash 的 `dangerouslyDisableSandbox`、
-   * 编辑类工具的工作区外写入）直接按用户拒绝处理，不再弹审批框。
+   * 切换非沙盒请求策略：deny 时提权请求直接按用户拒绝处理，yolo 时直接放行，
+   * ask 时恢复逐次审批；三种状态互斥。
    */
-  private setDenyRequests(pi: ExtensionAPI, deny: boolean, ctx: ExtensionCommandContext): void {
-    this.policy.setDenyRequests(deny);
+  private setRequestPolicy(
+    pi: ExtensionAPI,
+    mode: RequestPolicyMode,
+    ctx: ExtensionCommandContext,
+  ): void {
+    this.policy.setMode(mode);
     const runtime = this.resolve(ctx);
     pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
       fs: runtime.fs,
       network: runtime.network,
-      denyRequests: deny,
+      requestPolicy: mode,
     });
     ctx.ui.notify(
-      deny
+      mode === "deny"
         ? "Non-sandbox requests are denied without approval; /bwrap-allow-request restores approval."
-        : "Non-sandbox requests require user approval again.",
+        : mode === "yolo"
+          ? "YOLO mode: non-sandbox requests and writes outside the workspace are allowed without approval; /bwrap-allow-request restores approval."
+          : "Non-sandbox requests require user approval again.",
       "info",
     );
     if (ctx.hasUI && runtime.bwrapEnabled && !this.bwrapUnavailable) {
