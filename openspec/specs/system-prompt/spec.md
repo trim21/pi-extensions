@@ -122,7 +122,7 @@ system prompt MUST 保持静态，不因日期变化而改变。工作目录、O
 
 ### Requirement: 沙箱状态随环境消息下发
 
-bwrap 的运行状态 MUST NOT 写入 system prompt；它 MUST 以 `Sandbox:` 说明行出现在 `<environment>` 消息里，取会话开始时的快照，会话内模式切换 MUST NOT 改变它。bwrap MUST 把说明行写成不进入模型上下文的会话记录；`<environment>` 生成时 MUST 从当前分支读取最后一条说明，MUST NOT 依赖扩展加载顺序。说明行 MUST 至少给出文件系统与网络模式，并在文件系统模式不是 `allow-all` 时标注 git 路径只读；会改变模型可选行为的限制（bwrap 不可用、headless 无法审批）MUST 各占一条说明行。会话内后续的模式或审批变化 MUST 通过命令结果里的提示与切换消息告知模型，不重复写进环境消息。
+bwrap 的运行状态 MUST NOT 写入 system prompt；它 MUST 以 `Sandbox:` 说明行出现在 `<environment>` 消息里，取会话开始时的快照，会话内模式切换 MUST NOT 改变它。bwrap MUST 把说明行写成不进入模型上下文的会话记录；`<environment>` 生成时 MUST 从当前分支读取最后一条说明，MUST NOT 依赖扩展加载顺序。说明行 MUST 至少给出文件系统与网络模式，并在文件系统模式不是 `allow-all` 时标注 git 路径只读；会改变模型可选行为的限制（bwrap 不可用、headless 无法审批）MUST 各占一条说明行。会话内后续的模式或审批变化 MUST 通过切换消息与审批结果告知模型，不重复写进环境消息；命令失败时的沙箱提示 MUST 只说明命令跑在沙箱里，MUST NOT 重复模式或限制描述。
 
 #### Scenario: 模式行
 
@@ -147,7 +147,7 @@ bwrap 的运行状态 MUST NOT 写入 system prompt；它 MUST 以 `Sandbox:` �
 #### Scenario: 模式切换后环境消息不变
 
 - **WHEN** 会话开始后用户用 `/bwrap-fs` 或 `/bwrap-network` 切换模式
-- **THEN** 后续请求的环境消息 `Sandbox:` 行仍是会话开始时的值，新状态由命令结果提示与切换消息传达
+- **THEN** 后续请求的环境消息 `Sandbox:` 行仍是会话开始时的值，新状态由切换消息传达
 
 #### Scenario: 不进 system prompt
 

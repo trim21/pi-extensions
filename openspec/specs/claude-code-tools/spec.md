@@ -73,6 +73,20 @@ Claude Code 风格工具集（大写 `Read` / `Edit` / `Write` / `Bash` / `Grep`
 - **WHEN** 比较改动前后的同一条命令结果
 - **THEN** `details`（含 `truncation` / `fullOutputPath`）、结构化载荷与失败时的抛错行为都逐字/逐语义不变；除超时与中止的状态行不再包在 `<system-reminder>` 中、改为普通文本，以及超时与用户中止不再附带沙箱状态提示与用户沙箱提醒外，文本保持不变
 
+### Requirement: 非零退出的沙箱提示
+
+Bash 工具在沙箱内的命令以非零退出码结束时，MUST 在输出后以普通文本附上且只附上一句 `Warning: This command ran in a sandbox.`。
+
+#### Scenario: 沙箱内非零退出
+
+- **WHEN** 沙箱内的命令以非零退出码结束
+- **THEN** 命令输出后附带的普通文本块为 `Warning: This command ran in a sandbox.`
+
+#### Scenario: 提示不重复状态与提权说明
+
+- **WHEN** 沙箱内的命令以非零退出码结束
+- **THEN** 提示 MUST NOT 包含文件系统写边界、网络层级或 `dangerouslyDisableSandbox` 等提权说明
+
 ### Requirement: 搜索工具
 
 正则搜索与文件模式匹配。
