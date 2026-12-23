@@ -8,15 +8,19 @@ import { describe, expect, it } from "vitest";
 import { createRequestPolicy, REQUEST_POLICY_CHANNEL } from "../src/lib/request-policy.js";
 
 describe("createRequestPolicy", () => {
-  it("allows non-sandbox requests by default", () => {
-    expect(createRequestPolicy().deniesRequests()).toBe(false);
+  it("asks for approval by default", () => {
+    const policy = createRequestPolicy();
+
+    expect(policy.mode()).toBe("ask");
+    expect(policy.deniesRequests()).toBe(false);
+    expect(policy.yoloRequests()).toBe(false);
   });
 
   it("keeps instances independent when no event bus is given", () => {
     const owner = createRequestPolicy();
     const other = createRequestPolicy();
 
-    owner.setDenyRequests(true);
+    owner.setMode("deny");
 
     expect(owner.deniesRequests()).toBe(true);
     expect(other.deniesRequests()).toBe(false);
@@ -27,31 +31,42 @@ describe("createRequestPolicy", () => {
     const bwrap = createRequestPolicy(bus);
     const webFetch = createRequestPolicy(bus);
 
-    bwrap.setDenyRequests(true);
+    bwrap.setMode("deny");
     expect(webFetch.deniesRequests()).toBe(true);
 
-    bwrap.setDenyRequests(false);
+    bwrap.setMode("yolo");
+    expect(webFetch.yoloRequests()).toBe(true);
     expect(webFetch.deniesRequests()).toBe(false);
+
+    bwrap.setMode("ask");
+    expect(webFetch.mode()).toBe("ask");
   });
 
   it("accepts a valid broadcast from another entry", () => {
     const bus = createEventBus();
     const policy = createRequestPolicy(bus);
 
-    bus.emit(REQUEST_POLICY_CHANNEL, { denyRequests: true });
+    bus.emit(REQUEST_POLICY_CHANNEL, { requestPolicy: "yolo" });
 
-    expect(policy.deniesRequests()).toBe(true);
+    expect(policy.yoloRequests()).toBe(true);
   });
 
   it("ignores malformed broadcasts", () => {
     const bus = createEventBus();
     const policy = createRequestPolicy(bus);
-    policy.setDenyRequests(true);
+    policy.setMode("deny");
 
-    for (const payload of [null, 42, "deny", {}, { denyRequests: "yes" }]) {
+    for (const payload of [
+      null,
+      42,
+      "deny",
+      {},
+      { requestPolicy: "auto" },
+      { denyRequests: true },
+    ]) {
       bus.emit(REQUEST_POLICY_CHANNEL, payload);
     }
 
-    expect(policy.deniesRequests()).toBe(true);
+    expect(policy.mode()).toBe("deny");
   });
 });
