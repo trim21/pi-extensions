@@ -22,7 +22,12 @@ import { fenceCodeBlock, uiSectionSeparator } from "../lib/markdown.js";
 import { isUnknownArray } from "../lib/narrow.js";
 import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { formatDisplayPath } from "../lib/path.js";
-import { createRequestPolicy, type RequestPolicy } from "../lib/request-policy.js";
+import {
+  createRequestPolicy,
+  REQUEST_POLICY_MODES,
+  type RequestPolicy,
+  type RequestPolicyMode,
+} from "../lib/request-policy.js";
 import {
   createSandboxNotice,
   SANDBOX_NOTICE_CHANNEL,
@@ -110,7 +115,7 @@ export interface BwrapExecutionResult {
   exitCode: number | null;
   /** 用户选「Run this in sandbox」拒绝提权时的系统提醒，成功与失败都由上层附上；其余情况缺省。 */
   sandboxReminder?: string;
-  /** 沙箱状态说明（写边界 + 网络层级），失败时由上层工具作为独立信息块附上；未沙箱执行时为 undefined。 */
+  /** 沙箱内执行的提示，失败时由上层工具作为独立信息块附上；未沙箱执行时为 undefined。 */
   sandboxHint: string | undefined;
   /** 截断后的输出（尾部），未截断时为完整输出；空输出为空字符串。 */
   output: string;
@@ -287,10 +292,19 @@ const SANDBOX_STATE_ENTRY = "bwrap:sandbox-state";
 const sandboxStateSchema = Type.Object({
   fs: Type.Optional(stringEnum(FS_MODES)),
   network: Type.Optional(stringEnum(NETWORK_MODES)),
+  requestPolicy: Type.Optional(stringEnum(REQUEST_POLICY_MODES)),
+  /** 旧版本记录字段：只在读取旧会话时兼容，新写入用 `requestPolicy`。 */
   denyRequests: Type.Optional(Type.Boolean()),
 });
 
 type SandboxState = Static<typeof sandboxStateSchema>;
+
+function requestPolicyFromState(state: SandboxState | undefined): RequestPolicyMode {
+  if (state?.requestPolicy !== undefined) {
+    return state.requestPolicy;
+  }
+  return state?.denyRequests === true ? "deny" : "ask";
+}
 
 function findSandboxState(branch: readonly SessionEntry[]): SandboxState | undefined {
   for (let index = branch.length - 1; index >= 0; index -= 1) {
@@ -330,35 +344,6 @@ function notifyChange(
   }
 }
 
-/** 沙箱默认写边界：根只读、工作区与 /tmp 可写、.git 只读。不展开用户配置的额外可写路径。 */
-const SANDBOX_WRITE_RULES = "/ is read-only, /tmp/ and ./ are writable, ./.git/ is read-only";
-
-/** 网络层级：关 / 只放行白名单 / 完全放开（白名单域名本身不列出，对判断失败无用）。 */
-function describeNetwork(resolved: ResolvedBwrap): string {
-  switch (resolved.network) {
-    case "block": {
-      return "network access is off";
-    }
-    case "limited": {
-      return "network access is limited to a white list";
-    }
-    case "allow-all": {
-      return "network access is unrestricted";
-    }
-  }
-}
-
-/** 沙箱作用域一句话：写边界 + 网络层级（沙箱状态块与沙盒内执行提醒共用）。 */
-function describeLimits(resolved: ResolvedBwrap): string {
-  const writes =
-    resolved.fs === "readonly"
-      ? "the filesystem is read-only"
-      : resolved.fs === "allow-all"
-        ? "the filesystem is fully writable"
-        : SANDBOX_WRITE_RULES;
-  return `${writes}; ${describeNetwork(resolved)}`;
-}
-
 /**
  * 用户无理由拒绝非沙盒请求的文案。`/bwrap-deny-request` 生效时与无 UI 会话里
  * 需要审批的请求，都必须与用户在审批框点 Deny 完全一致——模型看到的是一次
@@ -373,51 +358,35 @@ const UNSANDBOXED_DENIED = "User denied unsandboxed execution.";
 const UNSANDBOXED_DENIED_IN_CODEMODE =
   "Unsandboxed execution needs user approval, which codemode cannot ask for. Call Bash directly instead of from a script.";
 
-/** 命令没经沙箱时给出在沙盒外重跑的手段；示例覆盖最常见的 registry 安装与网络拉取。 */
-const SANDBOX_ESCAPE_HATCH =
-  "If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, " +
-  "request unsandboxed execution with the `dangerouslyDisableSandbox` parameter and let the user decide. " +
-  "Do not substitute caches, alternate installs, or a narrowed task.";
-
 /**
- * 命令失败时作为独立信息块附上的沙箱状态：默认写边界 + 网络层级，以及在沙盒外重跑的手段。
- * 写边界只说沙箱布局（不展开用户配置的可写路径），网络只说层级（不列白名单域名）。
+ * 命令失败时作为独立信息块附上的沙箱提示：只说明命令跑在沙箱里，限制由 `<environment>` 消息与切换消息告知。
  * 命令没经沙箱（fs 与 network 均 allow-all、审批通过的全权限、Windows）时返回 undefined：
  * 没有沙箱就没什么可提示的。
  */
-export function describeSandbox(
-  resolved: ResolvedBwrap,
-  unsandboxed: boolean,
-  fixed = false,
-): string | undefined {
+export function describeSandbox(unsandboxed: boolean): string | undefined {
   if (unsandboxed) {
     return undefined;
   }
-  return [
-    `Warning: This command ran in a sandbox: ${describeLimits(resolved)}.`,
-    // 固定沙箱的提权请求会被直接拒绝，再提示 escape hatch 只会诱导无效请求
-    ...(fixed ? [] : [SANDBOX_ESCAPE_HATCH]),
-  ].join("\n");
+  return "Warning: This command ran in a sandbox.";
 }
 
 /**
  * 用户在审批框选「Run this in sandbox」拒绝提权后，命令输出后附带的系统提醒：
  * 只说明用户决定把命令放在沙盒内执行，成功与失败都附上，让模型重新判断这条
  * 命令是否真的需要完整权限，而不是直接再要一次提权。此时 describeSandbox 的
- * 状态块不再附——提权请求刚被用户拒绝，再提示 dangerouslyDisableSandbox 只会
- * 诱导重复请求。
+ * 沙箱提示不再附——提权请求刚被用户拒绝，再附加提示只会诱导重复请求。
  */
 const SANDBOX_CHOICE_REMINDER = [
   "Warning: The user chose to run this command in the sandbox instead of approving unsandboxed execution.",
   "Reconsider whether this command needs full permissions before requesting them again.",
 ].join("\n");
 
-/** 失败结果里附加的沙箱状态块；未沙箱执行（hint 为 undefined）时没有这一块。 */
+/** 失败结果里附加的沙箱提示块；未沙箱执行（hint 为 undefined）时没有这一块。 */
 export function sandboxHintBlock(hint: string | undefined): { type: "text"; text: string }[] {
   return hint === undefined ? [] : [{ type: "text", text: hint }];
 }
 
-/** 网络栈在命令运行期间异常退出时，把落盘的诊断日志路径附进沙箱状态提示。 */
+/** 网络栈在命令运行期间异常退出时，把落盘的诊断日志路径附进沙箱提示。 */
 function withNetworkStackLog(
   hint: string | undefined,
   logPath: string | undefined,
@@ -479,7 +448,7 @@ export class BwrapRuntime {
       // 固定沙箱不接受会话里恢复的模式：它由声明配置决定，放宽会破坏隔离。
       const state =
         this.config === undefined ? findSandboxState(ctx.sessionManager.getBranch()) : undefined;
-      this.policy.setDenyRequests(state?.denyRequests ?? false);
+      this.policy.setMode(requestPolicyFromState(state));
       if (process.platform === "win32") {
         // Windows 没有 bubblewrap：不做 bwrap 检测、不显示 bwrap 状态，
         // 每条 bash 命令在 execute 时逐条人工审批，模型无需知道 bwrap 的存在。
@@ -598,7 +567,7 @@ export class BwrapRuntime {
       if (decision === "deny") {
         throw new Error(`Command denied by bwrap approval rule: ${request.command}`);
       }
-      if (decision === undefined) {
+      if (decision === undefined && !this.policy.yoloRequests()) {
         userChoseSandbox =
           (await this.approveFullAccess(
             request.ctx,
@@ -619,11 +588,9 @@ export class BwrapRuntime {
       runtime.mihomoPath ??= this.mihomoPath ?? findMihomo();
       this.mihomoPath = runtime.mihomoPath;
     }
-    // 命令失败时附带的沙箱状态（写边界 + 网络层级），由上层拼进错误文本。
-    // 用户选「Run this in sandbox」时不附：提权刚被拒绝，状态块里的 escape hatch 会诱导重复请求
-    const sandboxHint = userChoseSandbox
-      ? undefined
-      : describeSandbox(runtime, local, this.config !== undefined);
+    // 命令失败时附带的沙箱提示，由上层拼进错误文本。
+    // 用户选「Run this in sandbox」时不附：提权刚被拒绝，附加提示会诱导重复请求
+    const sandboxHint = userChoseSandbox ? undefined : describeSandbox(local);
     // 提权被拒、命令在沙盒内执行的系统提醒：成功与失败都由上层附上
     const sandboxReminder = userChoseSandbox ? SANDBOX_CHOICE_REMINDER : undefined;
     // 计时起点放在审批之后：审批弹窗的等待时长属于用户 UI 操作，不是命令运行时间
@@ -963,6 +930,13 @@ export class BwrapRuntime {
         description: "Require user approval for unsandboxed execution requests again",
         flags: Type.Object({}),
       },
+      "bwrap-yolo": {
+        name: "bwrap-yolo",
+        usage: "",
+        description:
+          "Allow unsandboxed execution requests and writes outside the workspace without approval (YOLO)",
+        flags: Type.Object({}),
+      },
     } as const satisfies Record<string, CommandSpec<TObject>>;
 
     pi.registerCommand("bwrap", {
@@ -1009,15 +983,16 @@ export class BwrapRuntime {
       });
     }
 
-    for (const [name, deny] of [
-      ["bwrap-deny-request", true],
-      ["bwrap-allow-request", false],
+    for (const [name, mode] of [
+      ["bwrap-deny-request", "deny"],
+      ["bwrap-allow-request", "ask"],
+      ["bwrap-yolo", "yolo"],
     ] as const) {
       pi.registerCommand(name, {
         description: specs[name].description,
         handler: (args, ctx) =>
           this.runCommand(pi, specs[name], args, ctx, (commandCtx) =>
-            this.setDenyRequests(pi, deny, commandCtx),
+            this.setRequestPolicy(pi, mode, commandCtx),
           ),
       });
     }
@@ -1032,7 +1007,7 @@ export class BwrapRuntime {
     pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
       fs: runtime.fs,
       network: runtime.network,
-      denyRequests: this.policy.deniesRequests(),
+      requestPolicy: this.policy.mode(),
     });
     ctx.ui.setStatus("bwrap", ctx.ui.theme.fg("accent", this.statusLabel(runtime)));
     notifyChange(ctx, change);
@@ -1087,7 +1062,12 @@ export class BwrapRuntime {
         "Sandbox: unsandboxed execution is currently denied by the user; `dangerouslyDisableSandbox` and writes outside the workspace are refused without approval.",
       );
     }
-    if (!ctx.hasUI) {
+    if (this.policy.yoloRequests()) {
+      lines.push(
+        "Sandbox: YOLO mode is on; unsandboxed execution requests and writes outside the workspace are allowed without approval.",
+      );
+    }
+    if (!ctx.hasUI && !this.policy.yoloRequests()) {
       lines.push(
         "Sandbox: this headless session cannot ask for approval; commands that require it are denied.",
       );
@@ -1095,27 +1075,38 @@ export class BwrapRuntime {
     return lines;
   }
 
-  /** 状态行文案：两轴模式 + 非沙盒请求策略（拒绝时标注，便于解释模型的请求为何被拒）。 */
+  /** 状态行文案：两轴模式 + 非沙盒请求策略（便于解释模型的请求为何被拒或直接放行）。 */
   private statusLabel(runtime: ResolvedBwrap): string {
-    return `bwrap: fs=${runtime.fs} net=${runtime.network}${this.policy.deniesRequests() ? " (requests denied)" : ""}`;
+    const suffix = this.policy.deniesRequests()
+      ? " (requests denied)"
+      : this.policy.yoloRequests()
+        ? " (YOLO)"
+        : "";
+    return `bwrap: fs=${runtime.fs} net=${runtime.network}${suffix}`;
   }
 
   /**
-   * 切换非沙盒请求策略：拒绝时模型的提权请求（bash 的 `dangerouslyDisableSandbox`、
-   * 编辑类工具的工作区外写入）直接按用户拒绝处理，不再弹审批框。
+   * 切换非沙盒请求策略：deny 时提权请求直接按用户拒绝处理，yolo 时直接放行，
+   * ask 时恢复逐次审批；三种状态互斥。
    */
-  private setDenyRequests(pi: ExtensionAPI, deny: boolean, ctx: ExtensionCommandContext): void {
-    this.policy.setDenyRequests(deny);
+  private setRequestPolicy(
+    pi: ExtensionAPI,
+    mode: RequestPolicyMode,
+    ctx: ExtensionCommandContext,
+  ): void {
+    this.policy.setMode(mode);
     const runtime = this.resolve(ctx);
     pi.appendEntry<SandboxState>(SANDBOX_STATE_ENTRY, {
       fs: runtime.fs,
       network: runtime.network,
-      denyRequests: deny,
+      requestPolicy: mode,
     });
     ctx.ui.notify(
-      deny
+      mode === "deny"
         ? "Non-sandbox requests are denied without approval; /bwrap-allow-request restores approval."
-        : "Non-sandbox requests require user approval again.",
+        : mode === "yolo"
+          ? "YOLO mode: non-sandbox requests and writes outside the workspace are allowed without approval; /bwrap-allow-request restores approval."
+          : "Non-sandbox requests require user approval again.",
       "info",
     );
     if (ctx.hasUI && runtime.bwrapEnabled && !this.bwrapUnavailable) {

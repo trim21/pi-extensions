@@ -239,7 +239,7 @@ describe("fs.write", () => {
 
   it("请求策略生效时工作区外写入不弹框直接拒绝", async () => {
     const file = join(OUTSIDE, "denied.txt");
-    policy.setDenyRequests(true);
+    policy.setMode("deny");
     const { fs } = createFs();
 
     await expect(
@@ -249,6 +249,19 @@ describe("fs.write", () => {
         { ctx: makeContext({ choice: "Approve once" }) },
       ),
     ).rejects.toThrow(/user deny fs.write/);
+  });
+
+  it("YOLO 模式生效时工作区外写入直接放行", async () => {
+    const file = join(OUTSIDE, "yolo.txt");
+    policy.setMode("yolo");
+    const { fs } = createFs();
+
+    await fs.execute(
+      "fs.write",
+      { path: file, content: "x" },
+      { ctx: makeContext({ choice: "Block" }) },
+    );
+    expect(await readFile(file, "utf8")).toBe("x");
   });
 
   it("通过符号链接写入时按链接目标记账（与文件工具一致）", async () => {

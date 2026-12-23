@@ -42,7 +42,7 @@ const { localOpsCreateMock, bwrapOpsCreateMock } = vi.hoisted(() => ({
   bwrapOpsCreateMock: vi.fn(),
 }));
 
-import { type BwrapConfig, resolveBwrap } from "../src/bwrap/core.js";
+import type { BwrapConfig } from "../src/bwrap/core.js";
 import {
   ALLOW_ONCE,
   BACK,
@@ -174,6 +174,7 @@ describe("BwrapRuntime", () => {
     expect(pi.registerCommand).toHaveBeenCalledWith("bwrap-network-block", expect.any(Object));
     expect(pi.registerCommand).toHaveBeenCalledWith("bwrap-deny-request", expect.any(Object));
     expect(pi.registerCommand).toHaveBeenCalledWith("bwrap-allow-request", expect.any(Object));
+    expect(pi.registerCommand).toHaveBeenCalledWith("bwrap-yolo", expect.any(Object));
   });
 
   it("persists the sandbox notice as a session entry", () => {
@@ -1026,6 +1027,19 @@ describe("BwrapRuntime", () => {
       const notice = broadcastSandboxNotice(pi, false);
       expect(notice?.lines).toContainEqual(expect.stringContaining("headless session"));
     });
+
+    it("reports YOLO mode", () => {
+      const policy = createRequestPolicy();
+      const { runtime, pi } = setupRuntime(policy);
+      const notice = startSession(runtime, pi, [
+        {
+          type: "custom",
+          customType: "bwrap:sandbox-state",
+          data: { requestPolicy: "yolo" },
+        },
+      ]);
+      expect(notice?.lines).toContainEqual(expect.stringContaining("YOLO mode"));
+    });
   });
 
   describe("persisted sandbox state", () => {
@@ -1043,7 +1057,16 @@ describe("BwrapRuntime", () => {
       await runBwrapCommand(pi, "bwrap-deny-request", commandContext().ctx);
       expect(pi.appendEntry).toHaveBeenLastCalledWith(
         "bwrap:sandbox-state",
-        expect.objectContaining({ denyRequests: true }),
+        expect.objectContaining({ requestPolicy: "deny" }),
+      );
+    });
+
+    it("records YOLO mode in the session", async () => {
+      const { pi } = setupRuntime();
+      await runBwrapCommand(pi, "bwrap-yolo", commandContext().ctx);
+      expect(pi.appendEntry).toHaveBeenLastCalledWith(
+        "bwrap:sandbox-state",
+        expect.objectContaining({ requestPolicy: "yolo" }),
       );
     });
 
@@ -1072,6 +1095,19 @@ describe("BwrapRuntime", () => {
       expect(policy.deniesRequests()).toBe(true);
     });
 
+    it("restores the YOLO policy on session start", () => {
+      const policy = createRequestPolicy();
+      const { runtime, pi } = setupRuntime(policy);
+      startSession(runtime, pi, [
+        {
+          type: "custom",
+          customType: "bwrap:sandbox-state",
+          data: { fs: "workspace-write", network: "block", requestPolicy: "yolo" },
+        },
+      ]);
+      expect(policy.yoloRequests()).toBe(true);
+    });
+
     it("ignores recorded state for a fixed sandbox", () => {
       const config: BwrapConfig = {
         fs: { mode: "readonly", writablePaths: [], extraWritablePaths: [], denyPaths: [] },
@@ -1079,15 +1115,17 @@ describe("BwrapRuntime", () => {
         extraArgs: [],
         denyUnixSockets: false,
       };
-      const { runtime, pi } = setupRuntime(createRequestPolicy(), config);
+      const policy = createRequestPolicy();
+      const { runtime, pi } = setupRuntime(policy, config);
       const notice = startSession(runtime, pi, [
         {
           type: "custom",
           customType: "bwrap:sandbox-state",
-          data: { fs: "allow-all", network: "allow-all" },
+          data: { fs: "allow-all", network: "allow-all", requestPolicy: "yolo" },
         },
       ]);
       expect(notice?.lines[0]).toContain("filesystem readonly, network block");
+      expect(policy.mode()).toBe("ask");
     });
   });
 
@@ -1204,7 +1242,85 @@ describe("BwrapRuntime", () => {
       await runBwrapCommand(pi, "bwrap-deny-request", commandContext().ctx);
       expect(policy.deniesRequests()).toBe(true);
       startSession(runtime, pi);
-      expect(policy.deniesRequests()).toBe(false);
+      expect(policy.mode()).toBe("ask");
+    });
+
+    it("runs a full-access request without a dialog after /bwrap-yolo", async () => {
+      const { runtime, pi } = setupRuntime();
+      runtime.setMode(process.cwd(), { fs: "workspace-write" });
+      const { ctx, ui } = commandContext();
+      await runBwrapCommand(pi, "bwrap-yolo", ctx);
+      expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining("YOLO mode"), "info");
+      expect(ui.setStatus).toHaveBeenCalledWith(
+        "bwrap",
+        "bwrap: fs=workspace-write net=block (YOLO)",
+      );
+
+      const select = vi.fn();
+      const result = await runtime.execute({
+        toolCallId: "test",
+        command: "printf yolo",
+        requestFullAccess: true,
+        ctx: fullAccessContext({ select, input: vi.fn() }),
+      });
+      expect(select).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ exitCode: 0, output: "yolo" });
+    });
+
+    it("allows a full-access request without UI in YOLO mode", async () => {
+      const { runtime, pi } = setupRuntime();
+      runtime.setMode(process.cwd(), { fs: "workspace-write" });
+      await runBwrapCommand(pi, "bwrap-yolo", commandContext().ctx);
+
+      const result = await runtime.execute({
+        toolCallId: "test",
+        command: "printf headless",
+        requestFullAccess: true,
+        ctx: {
+          cwd: process.cwd(),
+          hasUI: false,
+          sessionManager: { getSessionId: () => "test-session" },
+          signal: undefined,
+          abort: vi.fn(),
+          ui: {},
+        } as never,
+      });
+      expect(result).toMatchObject({ exitCode: 0, output: "headless" });
+    });
+
+    it("still denies a matching deny rule in YOLO mode", async () => {
+      writeFileSync(
+        join(process.env.PI_CODING_AGENT_DIR!, "sandbox.json"),
+        JSON.stringify({ approvalRules: [{ action: "deny", pattern: "printf *" }] }),
+      );
+      const { runtime, pi } = setupRuntime();
+      runtime.setMode(process.cwd(), { fs: "workspace-write" });
+      await runBwrapCommand(pi, "bwrap-yolo", commandContext().ctx);
+
+      const select = vi.fn();
+      await expect(
+        runtime.execute({
+          toolCallId: "test",
+          command: "printf blocked",
+          requestFullAccess: true,
+          ctx: fullAccessContext({ select, input: vi.fn() }),
+        }),
+      ).rejects.toThrow("Command denied by bwrap approval rule");
+      expect(select).not.toHaveBeenCalled();
+      rmSync(join(process.env.PI_CODING_AGENT_DIR!, "sandbox.json"), { force: true });
+    });
+
+    it("broadcasts YOLO mode to other entries' policy copies", async () => {
+      const bus = createEventBus();
+      const otherEntry = createRequestPolicy(bus);
+      const { pi } = setupRuntime(createRequestPolicy(bus));
+
+      await runBwrapCommand(pi, "bwrap-yolo", commandContext().ctx);
+      expect(otherEntry.yoloRequests()).toBe(true);
+      expect(otherEntry.deniesRequests()).toBe(false);
+
+      await runBwrapCommand(pi, "bwrap-allow-request", commandContext().ctx);
+      expect(otherEntry.mode()).toBe("ask");
     });
   });
 
@@ -1259,7 +1375,7 @@ describe("BwrapRuntime", () => {
       expect(bwrapOpsCreateMock.mock.calls.at(-1)?.[0]).toMatchObject({ denyUnixSockets: true });
     });
 
-    it("runs under the declared config and omits the escape hatch hint", async () => {
+    it("runs under the declared config with only the sandbox reminder", async () => {
       const { runtime } = setupRuntime(createRequestPolicy(), readonlyConfig);
       const result = await runtime.execute({
         toolCallId: "test",
@@ -1271,88 +1387,19 @@ describe("BwrapRuntime", () => {
         } as never,
       });
       expect(result).toMatchObject({ exitCode: 0, output: "fixed" });
-      expect(result.sandboxHint).toContain("the filesystem is read-only");
-      expect(result.sandboxHint).not.toContain("dangerouslyDisableSandbox");
+      expect(result.sandboxHint).toBe("Warning: This command ran in a sandbox.");
     });
   });
 });
 
 describe("describeSandbox", () => {
-  const baseConfig: BwrapConfig = {
-    fs: {
-      mode: "workspace-write",
-      writablePaths: [".", "/tmp"],
-      extraWritablePaths: [],
-      denyPaths: [],
-    },
-    network: { mode: "block", allowlist: [] },
-    extraArgs: [],
-    denyUnixSockets: false,
-  };
-  function render(overrides: Partial<BwrapConfig>, unsandboxed = false): string | undefined {
-    return describeSandbox(resolveBwrap({ ...baseConfig, ...overrides }), unsandboxed);
-  }
-
-  it("reports the default write boundary: / read-only, /tmp/ and ./ writable, ./.git/ read-only", () => {
-    expect(render({})).toMatchInlineSnapshot(`
-      "Warning: This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
-    `);
-  });
-
-  it("reports read-only mode as a read-only filesystem", () => {
-    expect(render({ fs: { ...baseConfig.fs, mode: "readonly" } })).toMatchInlineSnapshot(`
-      "Warning: This command ran in a sandbox: the filesystem is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
-    `);
-  });
-
-  it("reports fs allow-all as a fully writable filesystem", () => {
-    expect(render({ fs: { ...baseConfig.fs, mode: "allow-all" } })).toContain(
-      "the filesystem is fully writable",
+  it("returns the single-line reminder for sandboxed commands", () => {
+    expect(describeSandbox(false)).toMatchInlineSnapshot(
+      `"Warning: This command ran in a sandbox."`,
     );
-  });
-
-  it("omits the unsandboxed escape hatch for a fixed sandbox", () => {
-    const hint = describeSandbox(
-      resolveBwrap({ ...baseConfig, fs: { ...baseConfig.fs, mode: "readonly" } }),
-      false,
-      true,
-    );
-    expect(hint).toContain("the filesystem is read-only");
-    expect(hint).not.toContain("dangerouslyDisableSandbox");
-  });
-
-  it("separates unrestricted network from an allowlist", () => {
-    expect(render({ network: { mode: "allow-all", allowlist: [] } })).toContain(
-      "network access is unrestricted",
-    );
-    expect(render({ network: { mode: "limited", allowlist: ["example.com"] } })).toContain(
-      "network access is limited to a white list",
-    );
-    // allowlist 域名不出现在提示里
-    expect(render({ network: { mode: "limited", allowlist: ["example.com"] } })).not.toContain(
-      "example.com",
-    );
-  });
-
-  it("ignores configured extra writable paths: the hint describes the default layout", () => {
-    expect(
-      render({
-        fs: {
-          ...baseConfig.fs,
-          writablePaths: ["."],
-          extraWritablePaths: ["/data", "sub", "~/cache"],
-        },
-      }),
-    ).toMatchInlineSnapshot(`
-      "Warning: This command ran in a sandbox: / is read-only, /tmp/ and ./ are writable, ./.git/ is read-only; network access is off.
-      If the sandbox caused this failure and the task needs network access (e.g. installing dependencies, git fetch) or writes outside the workspace, request unsandboxed execution with the \`dangerouslyDisableSandbox\` parameter and let the user decide. Do not substitute caches, alternate installs, or a narrowed task."
-    `);
   });
 
   it("returns no hint when the command ran outside the sandbox", () => {
-    expect(render({}, true)).toBeUndefined();
-    expect(render({ fs: { ...baseConfig.fs, mode: "allow-all" } }, true)).toBeUndefined();
+    expect(describeSandbox(true)).toBeUndefined();
   });
 });

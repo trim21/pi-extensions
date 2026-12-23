@@ -366,7 +366,7 @@ describe("guardWriteAccess", () => {
   });
 
   it("refuses outside writes without a dialog while non-sandbox requests are denied", async () => {
-    policy.setDenyRequests(true);
+    policy.setMode("deny");
     const select = vi.fn();
     await expect(
       guardWriteAccess(ctxWith({ ui: { select, input: vi.fn() } }), writeOptions(OUTSIDE)),
@@ -375,7 +375,7 @@ describe("guardWriteAccess", () => {
   });
 
   it("still auto-allows workspace writes while non-sandbox requests are denied", async () => {
-    policy.setDenyRequests(true);
+    policy.setMode("deny");
     await expect(guardWriteAccess(ctxWith({}), writeOptions(INSIDE))).resolves.toBeUndefined();
   });
 
@@ -400,8 +400,8 @@ describe("guardWriteAccess", () => {
   it.skipIf(process.platform === "win32")(
     "asks for approval again once the policy is off",
     async () => {
-      policy.setDenyRequests(true);
-      policy.setDenyRequests(false);
+      policy.setMode("deny");
+      policy.setMode("ask");
       const select = vi.fn(async () => "Approve once");
       await expect(
         guardWriteAccess(ctxWith({ ui: { select, input: vi.fn() } }), writeOptions(OUTSIDE)),
@@ -458,6 +458,41 @@ describe("guardWriteAccess", () => {
       ).resolves.toBeUndefined();
     },
   );
+
+  it("allows outside writes without a dialog in YOLO mode", async () => {
+    policy.setMode("yolo");
+    const select = vi.fn();
+    await expect(
+      guardWriteAccess(ctxWith({ ui: { select, input: vi.fn() } }), writeOptions(OUTSIDE)),
+    ).resolves.toBeUndefined();
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("allows outside writes in YOLO mode without UI", async () => {
+    policy.setMode("yolo");
+    await expect(
+      guardWriteAccess(ctxWith({ hasUI: false }), writeOptions(OUTSIDE)),
+    ).resolves.toBeUndefined();
+  });
+
+  it("allows codemode outside writes in YOLO mode", async () => {
+    policy.setMode("yolo");
+    await expect(
+      guardWriteAccess(ctxWith({}), { ...writeOptions(OUTSIDE), unapprovable: true }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("still refuses stale content in YOLO mode", async () => {
+    policy.setMode("yolo");
+    await expect(
+      guardWriteAccess(ctxWith({}), {
+        toolName: "edit",
+        absolutePath: OUTSIDE,
+        mutation: mutation("what was on disk\n", "changed\n"),
+        policy,
+      }),
+    ).rejects.toThrow(/modified since read/);
+  });
 });
 
 describe("Windows: writes are restricted to the workspace", () => {
@@ -503,5 +538,14 @@ describe("Windows: writes are restricted to the workspace", () => {
     await expect(
       guardWriteAccess(ctxWith({ ui: { select: vi.fn(), input: vi.fn() } }), writeOptions(OUTSIDE)),
     ).rejects.toThrow(/not allowed on Windows/);
+  });
+
+  it("allows outside writes in YOLO mode", async () => {
+    policy.setMode("yolo");
+    const select = vi.fn();
+    await expect(
+      guardWriteAccess(ctxWith({ ui: { select, input: vi.fn() } }), writeOptions(OUTSIDE)),
+    ).resolves.toBeUndefined();
+    expect(select).not.toHaveBeenCalled();
   });
 });

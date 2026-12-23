@@ -7,7 +7,7 @@
  *   `requireCurrentRead`），文件不存在时允许直接创建；读与写都记账，因此工具读过的
  *   文件脚本可以直接写，反之亦然。
  * - 审批：写入经 write-guard（工作区内与 `/tmp` 放行，区外弹 diff 审批，headless /
- *   Windows / 请求策略下直接拒绝）。
+ *   Windows / 请求策略下直接拒绝；`/bwrap-yolo` 下直接放行）。
  */
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
