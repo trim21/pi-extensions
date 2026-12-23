@@ -19,19 +19,19 @@ pull_request_rules:
       - or:
           - author == renovate[bot]
           - author == dependabot[bot]
-      - label == dependencies
-      - label != ci:manual-merge
+      - contains(labels, 'dependencies')
+      - not(contains(labels, 'ci:manual-merge'))
     actions:
       label:
         add:
-          - ci:auto-merge
+          - "ci:auto-merge"
   - name: automatic merge
     conditions:
       - base == master
       - or:
           - approved-count >= 1
-          - label == ci:auto-merge
-      - label != ci:manual-merge
+          - contains(labels, 'dependencies')
+      - not(contains(labels, 'ci:manual-merge'))
       - not:
           and:
             - "head =* renovate/lockfile-maintenance-*"
