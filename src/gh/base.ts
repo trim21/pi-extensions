@@ -499,15 +499,15 @@ export async function pollPrChecks(options: PollPrChecksOptions): Promise<Checks
       throw new Error("PR checks polling was aborted");
     }
     try {
-      const [statuses, runs, suites] = await Promise.all([
+      // Suites and check runs both get their event/name from the commit's
+      // workflow runs, so the list is fetched once and shared. All four are
+      // independent, so fetch them in parallel to keep one RTT per round.
+      const [statuses, runs, suites, commitRuns] = await Promise.all([
         checks.statuses(owner, repo, headSha, signal),
         checks.checkRuns(owner, repo, headSha, signal),
         checks.suites(owner, repo, headSha, signal),
+        checks.workflowRuns(owner, repo, headSha, signal),
       ]);
-      // Suites and check runs both get their event/name from the commit's
-      // workflow runs, so the list is fetched once and shared.
-      const needsRuns = suites.length > 0 || runs.some((run) => run.runId !== null);
-      const commitRuns = needsRuns ? await checks.workflowRuns(owner, repo, headSha, signal) : [];
       everSucceeded = true;
       lastChecks = mergeChecks(statuses, runs, suites, commitRuns);
       if (options.event) {

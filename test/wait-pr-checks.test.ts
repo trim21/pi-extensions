@@ -341,6 +341,37 @@ function pollOptions(client: ReturnType<typeof fakeClient>): Parameters<typeof p
 }
 
 describe("pollPrChecks", () => {
+  it("starts workflowRuns concurrently with statuses, check runs and suites", async () => {
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const client = fakeClient({
+      statuses: async () => {
+        await gate;
+        return [];
+      },
+      checkRuns: async () => {
+        await gate;
+        return [];
+      },
+      suites: async () => {
+        await gate;
+        return [];
+      },
+      workflowRuns: async () => {
+        await gate;
+        return [];
+      },
+    });
+
+    const pending = pollPrChecks(pollOptions(client));
+
+    expect(client.statuses).toHaveBeenCalledTimes(1);
+    expect(client.checkRuns).toHaveBeenCalledTimes(1);
+    expect(client.suites).toHaveBeenCalledTimes(1);
+    expect(client.workflowRuns).toHaveBeenCalledTimes(1);
+
+    release();
+    await expect(pending).resolves.toMatchObject({ outcome: "completed", checks: [] });
+  });
   it("re-polls while checks are pending until they complete", async () => {
     let round = 0;
     const client = fakeClient({
