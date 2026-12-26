@@ -30,7 +30,7 @@ pull_request_rules:
       - base == master
       - or:
           - approved-count >= 1
-          - contains(labels, 'dependencies')
+          - contains(labels, 'ci:auto-merge')
       - not(contains(labels, 'ci:manual-merge'))
       - not:
           and:
