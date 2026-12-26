@@ -698,30 +698,31 @@ export function createGithubChecks(api: GithubApi): GithubChecksClient {
           request: { signal },
         }),
       );
-      const jobs: ActionJob[] = [];
-      for (const run of runs) {
-        const runJobs = await api.call((octokit) =>
-          octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
-            owner,
-            repo,
-            run_id: run.id,
-            per_page: 100,
-            request: { signal },
-          }),
-        );
-        for (const job of runJobs) {
-          jobs.push({
-            runId: run.id,
-            runName: run.name ?? "",
-            runUrl: run.html_url,
-            jobId: job.id,
-            jobName: job.name,
-            conclusion: job.conclusion,
-            ...(job.html_url && { jobUrl: job.html_url }),
-          });
-        }
-      }
-      return jobs;
+      const perRun = await Promise.all(
+        runs.map(async (run) => ({
+          run,
+          jobs: await api.call((octokit) =>
+            octokit.paginate(octokit.rest.actions.listJobsForWorkflowRun, {
+              owner,
+              repo,
+              run_id: run.id,
+              per_page: 100,
+              request: { signal },
+            }),
+          ),
+        })),
+      );
+      return perRun.flatMap(({ run, jobs }) =>
+        jobs.map((job) => ({
+          runId: run.id,
+          runName: run.name ?? "",
+          runUrl: run.html_url,
+          jobId: job.id,
+          jobName: job.name,
+          conclusion: job.conclusion,
+          ...(job.html_url && { jobUrl: job.html_url }),
+        })),
+      );
     },
 
     async runJobs(owner, repo, runId, signal) {

@@ -7,7 +7,12 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { createGithubApi, GithubApiError, isNotFound } from "../src/lib/github.js";
+import {
+  createGithubApi,
+  createGithubChecks,
+  GithubApiError,
+  isNotFound,
+} from "../src/lib/github.js";
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
@@ -88,5 +93,67 @@ describe("createGithubApi", () => {
     expect(thrown).toBeInstanceOf(GithubApiError);
     expect((thrown as GithubApiError).status).toBe(401);
     expect((fetchImpl as unknown as { mock: { calls: unknown[][] } }).mock.calls).toHaveLength(2);
+  });
+});
+
+describe("createGithubChecks", () => {
+  it("actionJobs 并发拉取各 run 的 jobs 且保持 run 顺序", async () => {
+    const resolvers = new Map<string, (response: Response) => void>();
+    const requested: string[] = [];
+    const fetchImpl = vi.fn((input: string | URL | Request) => {
+      const rawUrl = input instanceof Request ? input.url : String(input);
+      const pathname = new URL(rawUrl).pathname;
+      const jsonAt = (body: unknown): Response => {
+        const response = json(body);
+        Object.defineProperty(response, "url", { value: rawUrl });
+        return response;
+      };
+      if (pathname === "/repos/o/r/actions/runs") {
+        return Promise.resolve(
+          jsonAt({
+            total_count: 2,
+            workflow_runs: [
+              { id: 1, name: "first", html_url: "https://github.com/o/r/runs/1" },
+              { id: 2, name: "second", html_url: "https://github.com/o/r/runs/2" },
+            ],
+          }),
+        );
+      }
+      const match = /^\/repos\/o\/r\/actions\/runs\/(\d+)\/jobs$/.exec(pathname);
+      if (!match || match[1] === undefined) {
+        throw new Error(`unexpected URL: ${pathname}`);
+      }
+      const runId = match[1];
+      requested.push(runId);
+      return new Promise<Response>((resolve) => {
+        resolvers.set(runId, (response) => {
+          Object.defineProperty(response, "url", { value: rawUrl });
+          resolve(response);
+        });
+      });
+    }) as unknown as typeof fetch;
+
+    const api = createGithubApi({ fetch: fetchImpl, token: async () => "token" });
+    const pending = createGithubChecks(api).actionJobs(
+      "o",
+      "r",
+      "sha",
+      new AbortController().signal,
+    );
+
+    await vi.waitFor(() => expect(requested.toSorted()).toEqual(["1", "2"]));
+
+    resolvers.get("2")?.(
+      json({ total_count: 1, jobs: [{ id: 22, name: "job-2", conclusion: "failure" }] }),
+    );
+    resolvers.get("1")?.(
+      json({ total_count: 1, jobs: [{ id: 11, name: "job-1", conclusion: "failure" }] }),
+    );
+
+    const jobs = await pending;
+    expect(jobs.map((j) => [j.runId, j.jobId])).toEqual([
+      [1, 11],
+      [2, 22],
+    ]);
   });
 });
