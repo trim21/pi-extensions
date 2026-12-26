@@ -21,7 +21,7 @@ import { Type } from "typebox";
 import { z } from "zod";
 
 import { isRecord } from "../lib/narrow.js";
-import { parseWithSchema } from "../lib/parse-with-schema.js";
+import { compileSchemaParser } from "../lib/parse-with-schema.js";
 import type { ToolBus } from "../lib/tool-bus.js";
 import { registerToolsOnSessionStart } from "../lib/tool-registration.js";
 import { didYouMean } from "./files.js";
@@ -44,6 +44,7 @@ const rawMatchSchema = Type.Object({
     line_number: Type.Integer(),
   }),
 });
+const parseRawMatch = compileSchemaParser(rawMatchSchema);
 
 export interface GrepMatch {
   /** 相对 rg cwd 的路径，调用方负责解析成绝对路径。 */
@@ -78,7 +79,7 @@ export function parseGrepRecord(line: string): GrepMatch | undefined {
   if (!isRecord(json) || json.type !== "match") {
     return undefined;
   }
-  const record = parseWithSchema(rawMatchSchema, json);
+  const record = parseRawMatch(json);
   return {
     path: normalizeRipgrepPath(record.data.path.text),
     line: record.data.line_number,

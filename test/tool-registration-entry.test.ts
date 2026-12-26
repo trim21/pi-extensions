@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // 每个用例都要 vi.resetModules() 后重新 import 整个入口（含 codemode 注册时的 wasm 编译）：
@@ -56,13 +57,13 @@ vi.mock("../src/vision-agent.js", () => ({
   createVisionTools: () => ({
     register: (bus: {
       register: (
-        tool: { name: string },
+        tool: { name: string; parameters: unknown },
         options?: { isAvailable?: (model?: { input?: readonly string[] }) => boolean },
       ) => void;
     }) => {
       moduleRegistrations.push({ name: "vision", registered: ["describe_image"] });
       bus.register(
-        { name: "describe_image" },
+        { name: "describe_image", parameters: Type.Object({}) },
         { isAvailable: (model) => !(model?.input?.includes("image") ?? false) },
       );
     },

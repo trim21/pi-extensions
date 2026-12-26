@@ -23,12 +23,14 @@ import {
   requireCurrentRead,
   snapshotOf,
 } from "../lib/file-reads.js";
-import { parseWithSchema } from "../lib/parse-with-schema.js";
+import { compileSchemaParser } from "../lib/parse-with-schema.js";
 import type { RequestPolicy } from "../lib/request-policy.js";
 import { guardWriteAccess } from "../lib/write-guard.js";
 
 const readArgsSchema = Type.Object({ path: Type.String() });
 const writeArgsSchema = Type.Object({ path: Type.String(), content: Type.String() });
+const parseReadArgs = compileSchemaParser(readArgsSchema);
+const parseWriteArgs = compileSchemaParser(writeArgsSchema);
 
 const FS_READ = "fs.read";
 const FS_WRITE = "fs.write";
@@ -90,7 +92,7 @@ export function createCodemodeFs(options: CodemodeFsOptions): CodemodeFs {
   const { policy, reads } = options;
 
   async function read(args: unknown, call: FsCallContext): Promise<FsCallResult> {
-    const { path } = parseWithSchema(readArgsSchema, args);
+    const { path } = parseReadArgs(args);
     const absolutePath = resolve(call.ctx.cwd, path);
     // 不设大小上限：内容不进模型上下文，放不下时（VM 堆不够）会以错误回到脚本里
     const buffer = await readFile(absolutePath, { signal: call.signal });
@@ -101,7 +103,7 @@ export function createCodemodeFs(options: CodemodeFsOptions): CodemodeFs {
   }
 
   async function write(args: unknown, call: FsCallContext): Promise<FsCallResult> {
-    const { path, content } = parseWithSchema(writeArgsSchema, args);
+    const { path, content } = parseWriteArgs(args);
     const absolutePath = resolve(call.ctx.cwd, path);
     const existing = await readIfExists(absolutePath, call.signal);
     if (existing !== undefined) {
