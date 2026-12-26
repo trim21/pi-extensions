@@ -5,9 +5,8 @@ import process from "node:process";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
-import { Value } from "typebox/value";
 
-import { parseWithSchema } from "../lib/parse-with-schema.js";
+import { compileSchemaParser } from "../lib/parse-with-schema.js";
 import { expandHome } from "../lib/path.js";
 import { stringEnum } from "../lib/string-enum.js";
 import { type ApprovalRule } from "./approval-rules.js";
@@ -105,6 +104,9 @@ export const bwrapConfigFileSchema = Type.Object(
 export type BwrapConfig = Static<typeof bwrapConfigSchema>;
 export type BwrapConfigFile = Static<typeof bwrapConfigFileSchema>;
 
+const parseBwrapConfig = compileSchemaParser(bwrapConfigSchema);
+export const parseBwrapConfigFileValue = compileSchemaParser(bwrapConfigFileSchema);
+
 export interface ResolvedBwrap {
   fs: FsMode;
   network: NetworkMode;
@@ -172,7 +174,7 @@ export function resolveBwrap(config: BwrapConfig): ResolvedBwrap {
  * frontmatter 等非文件来源的配置使用（配置的加载/构造与沙箱创建解耦）。
  */
 export function completeBwrapConfig(file: BwrapConfigFile): BwrapConfig {
-  const config = Value.Parse(bwrapConfigSchema, deepMerge(DEFAULT_CONFIG, file));
+  const config = parseBwrapConfig(deepMerge(DEFAULT_CONFIG, file));
   validateAllowlist(config.network.allowlist);
   return config;
 }
@@ -209,7 +211,7 @@ function parseBwrapConfigFile(path: string): BwrapConfigFile {
     throw new Error(`Invalid bwrap configuration at ${path}: ${String(error)}`, { cause: error });
   }
   try {
-    const parsed = parseWithSchema(bwrapConfigFileSchema, raw);
+    const parsed = parseBwrapConfigFileValue(raw);
     validateAllowlist(parsed.network?.allowlist ?? []);
     return parsed;
   } catch (error) {
@@ -240,7 +242,7 @@ export function loadBwrapConfig(cwd: string, paths = getBwrapConfigPaths(cwd)): 
     }
     config = deepMerge(config, parseBwrapConfigFile(path));
   }
-  return Value.Parse(bwrapConfigSchema, config);
+  return parseBwrapConfig(config);
 }
 
 export function resolveBwrapPath(path: string, cwd: string): string {

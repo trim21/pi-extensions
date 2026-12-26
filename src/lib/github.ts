@@ -13,7 +13,7 @@ import { type Static, Type } from "typebox";
 
 import { ghAuthToken } from "./gh-process.js";
 import { type ListFilters } from "./github-params.js";
-import { parseWithSchema } from "./parse-with-schema.js";
+import { compileSchemaParser } from "./parse-with-schema.js";
 
 export type SearchKind = "issue" | "pr";
 
@@ -52,6 +52,7 @@ const searchItemSchema = Type.Object({
 });
 
 type SearchItem = Static<typeof searchItemSchema>;
+const parseSearchItem = compileSchemaParser(searchItemSchema);
 
 export interface SearchHit {
   number: number;
@@ -197,13 +198,14 @@ const restListItemSchema = Type.Object({
   closed_at: Type.Union([Type.String(), Type.Null()]),
   merged_at: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
+const parseRestListItems = compileSchemaParser(Type.Array(restListItemSchema));
 
 /**
  * 把 REST 列表条目归一到 `SearchHit`，与搜索分支共用一套渲染与载荷。`repo` 由调用方给
  * （REST 列表端点的条目里没有仓库信息）。
  */
 export function normalizeRestList(items: unknown, repo: string): SearchHit[] {
-  return parseWithSchema(Type.Array(restListItemSchema), items).map((item) => {
+  return parseRestListItems(items).map((item) => {
     const mergedAt = item.merged_at ?? null;
     return {
       number: item.number,
@@ -416,7 +418,7 @@ export function createGithubSearch(api: GithubApi): GithubSearch {
           q,
           per_page: limit,
         });
-        return data.items.map((item) => normalize(parseWithSchema(searchItemSchema, item)));
+        return data.items.map((item) => normalize(parseSearchItem(item)));
       }, params);
     },
   };

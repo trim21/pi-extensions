@@ -23,12 +23,13 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { EnvHttpProxyAgent, fetch as undiciFetch } from "undici";
 
-import { parseWithSchema } from "./parse-with-schema.js";
+import { compileSchemaParser } from "./parse-with-schema.js";
 
 const proxyConfigSchema = Type.Object({
   proxy: Type.Optional(Type.String()),
   noProxy: Type.Optional(Type.String()),
 });
+const parseProxyConfigSchema = compileSchemaParser(proxyConfigSchema);
 
 export interface HttpProxySettings {
   /** 代理 URL（http/https）；undefined 表示不使用代理。 */
@@ -43,7 +44,7 @@ function proxyConfigPath(): string {
 
 /** 解析 proxy.json 的内容；字段类型不符时抛出带字段路径的错误。 */
 export function parseProxyConfig(value: unknown): HttpProxySettings {
-  const parsed = parseWithSchema(proxyConfigSchema, value);
+  const parsed = parseProxyConfigSchema(value);
   const proxy = parsed.proxy?.trim();
   const noProxy = parsed.noProxy?.trim();
   return { ...(proxy && { proxy }), ...(noProxy && { noProxy }) };
