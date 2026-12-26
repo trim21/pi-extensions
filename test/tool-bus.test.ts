@@ -193,6 +193,28 @@ describe("tool bus 注册", () => {
     });
   });
 
+  it("同一轮 loadout 的多个 hook 共享一次隐藏声明计算，下一轮新 loadout 重算", () => {
+    let disabled = false;
+    const isDisabled = vi.fn((name: string) => disabled && name !== "t0");
+    const { pi, registered } = createFakePi();
+    const bus = createToolBus(pi, { isDisabled });
+    for (const name of ["t0", "t1", "t2"]) {
+      bus.register({ ...echoTool(), name });
+    }
+    isDisabled.mockClear();
+
+    const loadout = {} as never;
+    const hooks = ["t0", "t1", "t2"].map((name) => registered.get(name)?.prepareLoadout);
+    const first = hooks[0]?.(loadout)?.hiddenDeclarations;
+    disabled = true;
+    expect(hooks[1]?.(loadout)?.hiddenDeclarations).toEqual(first);
+    expect(hooks[2]?.(loadout)?.hiddenDeclarations).toEqual(first);
+    expect(first).toBeUndefined();
+    expect(isDisabled).toHaveBeenCalledTimes(3);
+
+    expect(hooks[1]?.({} as never)?.hiddenDeclarations).toEqual(["t1", "t2"]);
+  });
+
   it("registerCodemodeOnly 不问配置，工具只留在总线", () => {
     const { pi, registered } = createFakePi();
     const bus = createToolBus(pi);

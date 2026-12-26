@@ -469,14 +469,22 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
     );
   }
 
-  function hiddenDeclarations(): string[] {
-    return [...piRegistered].filter((name) => {
-      const definition = registered.get(name);
-      return (
-        definition !== undefined &&
-        (!isAvailableNow(definition) || isConfigCodemodeOnly(definition))
-      );
-    });
+  let lastHiddenComputation: { loadout: ToolLoadout; hidden: readonly string[] } | undefined;
+
+  // pi 同一轮 _applyToolLoadout 把同一个 loadout 传给所有 hook、下一轮换新对象，
+  // 引用相等就复用上一轮计算结果，跨轮自然重算，只保留最新一次引用。
+  function hiddenDeclarations(loadout: ToolLoadout): readonly string[] {
+    if (lastHiddenComputation === undefined || lastHiddenComputation.loadout !== loadout) {
+      const hidden = [...piRegistered].filter((name) => {
+        const definition = registered.get(name);
+        return (
+          definition !== undefined &&
+          (!isAvailableNow(definition) || isConfigCodemodeOnly(definition))
+        );
+      });
+      lastHiddenComputation = { loadout, hidden };
+    }
+    return lastHiddenComputation.hidden;
   }
 
   function prepareLoadoutFor(
@@ -485,7 +493,10 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
     const existing = stored.prepareLoadout;
     return (loadout: ToolLoadout): ToolLoadoutChanges | undefined => {
       const changes = existing?.(loadout) ?? {};
-      const hidden = new Set([...(changes.hiddenDeclarations ?? []), ...hiddenDeclarations()]);
+      const hidden = new Set([
+        ...(changes.hiddenDeclarations ?? []),
+        ...hiddenDeclarations(loadout),
+      ]);
       if (hidden.size === 0) {
         return changes;
       }
