@@ -20,7 +20,6 @@ import { Value } from "typebox/value";
 import { type CommandSpec, parseCommand } from "../lib/cli.js";
 import { fenceCodeBlock, uiSectionSeparator } from "../lib/markdown.js";
 import { isUnknownArray } from "../lib/narrow.js";
-import { parseWithSchema } from "../lib/parse-with-schema.js";
 import { formatDisplayPath } from "../lib/path.js";
 import {
   createRequestPolicy,
@@ -53,6 +52,7 @@ import {
   loadBwrapConfig,
   NETWORK_MODES,
   type NetworkMode,
+  parseBwrapConfigFileValue,
   resolveBwrap,
   resolveBwrapPath,
   type ResolvedBwrap,
@@ -404,7 +404,7 @@ function withNetworkStackLog(
  */
 function invalidConfigError(path: string, raw: unknown): Error {
   try {
-    parseWithSchema(bwrapConfigFileSchema, raw);
+    parseBwrapConfigFileValue(raw);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return new Error(`Invalid bwrap configuration at ${path}: ${detail}`, { cause: error });

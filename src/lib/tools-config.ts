@@ -32,11 +32,11 @@ import { join } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { minimatch } from "minimatch";
-import { type Static, type TSchema, Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { isRecord } from "./narrow.js";
-import { parseWithSchema } from "./parse-with-schema.js";
+import { compileSchemaParser } from "./parse-with-schema.js";
 
 // ── schema ───────────────────────────────────────────────────────────────────
 
@@ -83,6 +83,15 @@ const toolsConfigSchema = Type.Object({
 
 /** section 补齐默认值并校验后的形状。 */
 type ToolsConfigSection = Static<typeof toolsConfigSchema>;
+
+const parseToolsConfigSection = compileSchemaParser(toolsConfigSchema);
+const parseFileIo = compileSchemaParser(toolsConfigSchema.properties.fileIo);
+const parseFileIoReadTracking = compileSchemaParser(
+  toolsConfigSchema.properties.fileIoReadTracking,
+);
+const parseFileIoByModelEntry = compileSchemaParser(fileIoByModelEntrySchema);
+const parseToolRule = compileSchemaParser(toolRuleSchema);
+const parseEnvValue = compileSchemaParser(Type.String());
 
 // ── 类型 ─────────────────────────────────────────────────────────────────────
 
@@ -139,7 +148,7 @@ export interface ToolAvailability {
 
 // ── 读取与解析 ───────────────────────────────────────────────────────────────
 
-/** parseWithSchema 的 message 是 `字段路径: 说明`；在根本身上的路径前缀没有信息量。 */
+/** 解析失败的 message 是 `字段路径: 说明`；在根本身上的路径前缀没有信息量。 */
 function failureDetail(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.replace(/^\(root\): /, "");
@@ -147,21 +156,21 @@ function failureDetail(error: unknown): string {
 
 /** 补齐 schema 上的默认值再校验；结果里每个字段都确定有值。 */
 function parseSection(value: unknown): ToolsConfigSection {
-  return parseWithSchema(toolsConfigSchema, Value.Default(toolsConfigSchema, value));
+  return parseToolsConfigSection(Value.Default(toolsConfigSchema, value));
 }
 
 /** 解析单个字段：非法值推一条带字段路径与取值的警告，返回 undefined 让默认值生效。 */
-function parseField<T extends TSchema>(
-  schema: T,
+function parseField<T>(
+  parse: (value: unknown) => T,
   value: unknown,
   path: string,
   warnings: string[],
-): Static<T> | undefined {
+): T | undefined {
   if (value === undefined) {
     return undefined;
   }
   try {
-    return parseWithSchema(schema, value);
+    return parse(value);
   } catch (error) {
     warnings.push(
       `${path}: invalid value ${JSON.stringify(value)} ignored (${failureDetail(error)})`,
@@ -171,12 +180,12 @@ function parseField<T extends TSchema>(
 }
 
 /** 逐条解析数组字段：单条非法只丢这一条，其余条目照常生效。 */
-function parseEntries<T extends TSchema>(
-  schema: T,
+function parseEntries<T>(
+  parse: (value: unknown) => T,
   value: unknown,
   path: string,
   warnings: string[],
-): Static<T>[] {
+): T[] {
   if (value === undefined) {
     return [];
   }
@@ -185,10 +194,10 @@ function parseEntries<T extends TSchema>(
     return [];
   }
 
-  const entries: Static<T>[] = [];
+  const entries: T[] = [];
   for (const [index, entry] of value.entries()) {
     try {
-      entries.push(parseWithSchema(schema, entry));
+      entries.push(parse(entry));
     } catch (error) {
       warnings.push(`${path}[${index}]: invalid entry ignored (${failureDetail(error)})`);
     }
@@ -208,7 +217,7 @@ function parseShellEnv(value: unknown, path: string, warnings: string[]): Record
 
   const env: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value)) {
-    const parsed = parseField(Type.String(), entry, `${path}.${key}`, warnings);
+    const parsed = parseField(parseEnvValue, entry, `${path}.${key}`, warnings);
     if (parsed !== undefined) {
       env[key] = parsed;
     }
@@ -272,19 +281,14 @@ function parseTolerantly(
 
   const valid: Record<string, unknown> = {};
 
-  const fileIo = parseField(
-    toolsConfigSchema.properties.fileIo,
-    section.fileIo,
-    `${source}.fileIo`,
-    warnings,
-  );
+  const fileIo = parseField(parseFileIo, section.fileIo, `${source}.fileIo`, warnings);
   if (fileIo !== undefined) {
     valid.fileIo = fileIo;
   }
 
   if (section.fileIoByModel !== undefined) {
     valid.fileIoByModel = parseEntries(
-      fileIoByModelEntrySchema,
+      parseFileIoByModelEntry,
       section.fileIoByModel,
       `${source}.fileIoByModel`,
       warnings,
@@ -292,7 +296,7 @@ function parseTolerantly(
   }
 
   const fileIoReadTracking = parseField(
-    toolsConfigSchema.properties.fileIoReadTracking,
+    parseFileIoReadTracking,
     section.fileIoReadTracking,
     `${source}.fileIoReadTracking`,
     warnings,
@@ -303,7 +307,7 @@ function parseTolerantly(
 
   for (const field of ["disabledTools", "enabledTools", "codemodeOnlyTools"] as const) {
     if (section[field] !== undefined) {
-      valid[field] = parseEntries(toolRuleSchema, section[field], `${source}.${field}`, warnings);
+      valid[field] = parseEntries(parseToolRule, section[field], `${source}.${field}`, warnings);
     }
   }
 
