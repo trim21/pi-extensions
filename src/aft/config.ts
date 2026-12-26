@@ -32,7 +32,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { parse } from "jsonc-parser";
 import { type Static, Type } from "typebox";
 
-import { parseWithSchema } from "../lib/parse-with-schema.js";
+import { compileSchemaParser } from "../lib/parse-with-schema.js";
 
 /** aft 侧走 HTTP embeddings 端点的后端；fastembed（本地 ONNX）有意排除在外。 */
 const REMOTE_SEMANTIC_BACKENDS = ["openai_compatible", "ollama"] as const;
@@ -99,6 +99,7 @@ const rawConfigSchema = Type.Object({
 });
 
 type RawConfig = Static<typeof rawConfigSchema>;
+const parseRawConfig = compileSchemaParser(rawConfigSchema);
 
 function isRemoteBackend(value: string): value is RemoteSemanticBackend {
   return (REMOTE_SEMANTIC_BACKENDS as readonly string[]).includes(value);
@@ -163,7 +164,7 @@ export function loadAftConfig(userConfigPath: string): AftReadConfig {
       return DEFAULTS;
     }
     const parsed: unknown = parse(readFileSync(userConfigPath, "utf8"));
-    const raw = parseWithSchema(rawConfigSchema, parsed ?? {});
+    const raw = parseRawConfig(parsed ?? {});
     return toReadConfig(raw, hasLegacyApiKey(parsed));
   } catch {
     return DEFAULTS;
@@ -178,6 +179,7 @@ const credentialsSchema = Type.Object({
     }),
   ),
 });
+const parseCredentials = compileSchemaParser(credentialsSchema);
 
 export interface AftCredentials {
   readonly apiKey: string | undefined;
@@ -196,7 +198,7 @@ export async function loadAftCredentials(
 ): Promise<AftCredentials> {
   try {
     const raw: unknown = JSON.parse(await readFile(credentialsPath, "utf8"));
-    const parsed = parseWithSchema(credentialsSchema, raw);
+    const parsed = parseCredentials(raw);
     return { apiKey: trimmedOrUndefined(parsed.semantic?.api_key) };
   } catch {
     return { apiKey: undefined };

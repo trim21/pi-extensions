@@ -34,7 +34,7 @@ import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { z } from "zod";
 
-import { parseWithSchema } from "./parse-with-schema.js";
+import { compileSchemaParser } from "./parse-with-schema.js";
 import type { StaticDefaulted } from "./schema-defaults.js";
 import { toOutputJsonSchema, toParametersJsonSchema, type ZodToolSchema } from "./zod-tool.js";
 
@@ -281,10 +281,19 @@ function errorMessage(error: unknown): string {
  * 在 Parse 之前补——否则补进去的值不过校验（`default` 写错类型不会被发现）。结构化结果
  * 的复核不走这里——输出不该被静默转换或补值。
  */
-function parseToolArguments<T extends TSchema>(schema: T, value: unknown): Static<T> {
+interface CompiledParsers {
+  parseArgs: (value: unknown) => unknown;
+  parseStructured?: (value: unknown) => unknown;
+}
+
+function parseToolArguments(
+  schema: TSchema,
+  parseArgs: (value: unknown) => unknown,
+  value: unknown,
+): Static<TSchema> {
   // Default 原地修改传入的对象：pi 路径传的是它自己 clone 过的参数，codemode 路径是
   // JSON 解析出的新对象，改它们都不会影响调用方。
-  return parseWithSchema(schema, Value.Default(schema, Value.Convert(schema, value)));
+  return parseArgs(Value.Default(schema, Value.Convert(schema, value)));
 }
 
 type StructuredCheck =
@@ -296,19 +305,19 @@ type StructuredCheck =
  */
 function checkStructuredResult(
   name: string,
-  structuredSchema: TSchema | undefined,
+  parseStructured: ((value: unknown) => unknown) | undefined,
   result: AgentToolResult<unknown>,
 ): StructuredCheck {
   const structured = (result as { structuredResult?: unknown }).structuredResult;
   if (structured === undefined) {
-    return structuredSchema === undefined
+    return parseStructured === undefined
       ? { ok: true }
       : {
           ok: false,
           error: `Tool "${name}" declared a structuredSchema but returned no structuredResult.`,
         };
   }
-  if (structuredSchema === undefined) {
+  if (parseStructured === undefined) {
     return {
       ok: false,
       error: `Tool "${name}" returned a structuredResult without declaring a structuredSchema.`,
@@ -333,7 +342,7 @@ function checkStructuredResult(
   try {
     return {
       ok: true,
-      result: { ok: true, value: parseWithSchema(structuredSchema, candidate.value) },
+      result: { ok: true, value: parseStructured(candidate.value) },
     };
   } catch (error) {
     return {
@@ -349,7 +358,7 @@ function checkStructuredResult(
  */
 function checkScriptedResult(
   name: string,
-  structuredSchema: TSchema | undefined,
+  parseStructured: ((value: unknown) => unknown) | undefined,
   result: unknown,
 ): StructuredResult<unknown> {
   if (typeof result !== "object" || result === null) {
@@ -365,11 +374,11 @@ function checkScriptedResult(
           : `Tool "${name}" returned a structured failure without an error message.`,
     };
   }
-  if (structuredSchema === undefined || candidate.ok !== true) {
+  if (parseStructured === undefined || candidate.ok !== true) {
     return { ok: false, error: `Tool "${name}" returned a malformed structured result.` };
   }
   try {
-    return { ok: true, value: parseWithSchema(structuredSchema, candidate.value) };
+    return { ok: true, value: parseStructured(candidate.value) };
   } catch (error) {
     return {
       ok: false,
@@ -378,8 +387,18 @@ function checkScriptedResult(
   }
 }
 
+function compileToolParsers(definition: RegisteredToolDefinition): CompiledParsers {
+  return {
+    parseArgs: compileSchemaParser(definition.parameters),
+    ...(definition.structuredSchema !== undefined && {
+      parseStructured: compileSchemaParser(definition.structuredSchema),
+    }),
+  };
+}
+
 export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): ToolBus {
   const registered = new Map<string, RegisteredToolDefinition>();
+  const compiledParsers = new Map<string, CompiledParsers>();
   const declared = new Set<string>();
   const diagnostics = new Set<string>();
   let callCounter = 0;
@@ -533,6 +552,7 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
       combineAvailability(outerAvailability, registerOptions?.isAvailable),
     );
     registered.set(stored.name, stored);
+    compiledParsers.set(stored.name, compileToolParsers(stored));
     if (!piRegistered.has(stored.name)) {
       // 先登记进集合：registerTool 会同步触发 pi 的 loadout 重建，prepareLoadout
       // 需要把刚注册的工具也纳入隐藏判定。
@@ -574,6 +594,7 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
       combineAvailability(outerAvailability, registerOptions?.isAvailable),
     );
     registered.set(stored.name, stored);
+    compiledParsers.set(stored.name, compileToolParsers(stored));
     return true;
   }
 
@@ -597,7 +618,8 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
     executeOptions: ExecuteToolOptions,
   ): Promise<ToolExecutionResult> {
     const definition = registered.get(name);
-    if (!definition || !isAvailableNow(definition)) {
+    const parsers = compiledParsers.get(name);
+    if (!definition || !parsers || !isAvailableNow(definition)) {
       return errorResult(`Tool "${name}" is not available.`);
     }
     if (definition.scripted === true) {
@@ -610,7 +632,7 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
     let params: Static<TSchema>;
     try {
       const prepared = definition.prepareArguments ? definition.prepareArguments(args) : args;
-      params = parseToolArguments(definition.parameters, prepared);
+      params = parseToolArguments(definition.parameters, parsers.parseArgs, prepared);
     } catch (error) {
       return errorResult(`Invalid arguments for tool "${name}": ${errorMessage(error)}`);
     }
@@ -623,7 +645,7 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
         executeOptions.onUpdate,
         executeOptions.ctx,
       );
-      const checked = checkStructuredResult(name, definition.structuredSchema, result);
+      const checked = checkStructuredResult(name, parsers.parseStructured, result);
       if (!checked.ok) {
         return errorResult(checked.error);
       }
@@ -643,7 +665,8 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
     executeOptions: ExecuteToolOptions,
   ): Promise<StructuredResult<unknown>> {
     const definition = registered.get(name);
-    if (!definition || !isAvailableNow(definition)) {
+    const parsers = compiledParsers.get(name);
+    if (!definition || !parsers || !isAvailableNow(definition)) {
       return { ok: false, error: `Tool "${name}" is not available.` };
     }
 
@@ -651,7 +674,7 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
     let params: Static<TSchema>;
     try {
       const prepared = definition.prepareArguments ? definition.prepareArguments(args) : args;
-      params = parseToolArguments(definition.parameters, prepared);
+      params = parseToolArguments(definition.parameters, parsers.parseArgs, prepared);
     } catch (error) {
       return { ok: false, error: `Invalid arguments for tool "${name}": ${errorMessage(error)}` };
     }
@@ -667,10 +690,10 @@ export function createToolBus(pi: ExtensionAPI, options: ToolBusOptions = {}): T
         { unapprovable: true },
       );
       if (definition.scripted === true) {
-        return checkScriptedResult(name, definition.structuredSchema, result);
+        return checkScriptedResult(name, parsers.parseStructured, result);
       }
       // 仍是 pi 工具的普通定义：结构化结果在 `structuredResult` 里。
-      const checked = checkStructuredResult(name, definition.structuredSchema, result);
+      const checked = checkStructuredResult(name, parsers.parseStructured, result);
       if (!checked.ok) {
         return { ok: false, error: checked.error };
       }

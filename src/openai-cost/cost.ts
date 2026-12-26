@@ -10,7 +10,8 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { Value } from "typebox/value";
+
+import { compileSchemaParser } from "../lib/parse-with-schema.js";
 
 export interface ReportedCostCapture {
   fetch: typeof globalThis.fetch;
@@ -45,6 +46,8 @@ const chunkSchema = Type.Object(
   { additionalProperties: true },
 );
 
+const parseChunk = compileSchemaParser(chunkSchema);
+
 function costFromUsage(
   usage: { cost?: number | { total?: number } } | undefined,
 ): number | undefined {
@@ -63,9 +66,9 @@ function costFromUsage(
 
 /** 从 chat completions JSON 块读取上报费用：usage.cost 或 choice.usage.cost。 */
 export function extractReportedCost(value: unknown): number | undefined {
-  let chunk;
+  let chunk: ReturnType<typeof parseChunk>;
   try {
-    chunk = Value.Parse(chunkSchema, value);
+    chunk = parseChunk(value);
   } catch {
     return undefined;
   }
