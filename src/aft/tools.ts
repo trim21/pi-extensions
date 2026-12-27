@@ -452,6 +452,8 @@ export function registerCallgraphTool(bus: ToolBus, ctx: AftToolContext): void {
  * data layer 的 meaning plane 用 `chunks` / `chunks_embedded` /
  * `files` / `files_embedded` 报进度；旧索引用 `embedded_chunks` /
  * `total_chunks` / `current_batch` / `total_batches`。两套都接。
+ * data layer 的 `chunks` 只统计已经切过 chunk 的文件，剩余文件的 chunk
+ * 数还没算进去，所以展示进度时优先用有固定分母的 files。
  */
 const semanticIndexProgressSchema = Type.Object({
   // Rust 侧状态值：health report 用 "building"，subc 状态推送用 "loading"，
@@ -495,20 +497,32 @@ function parseSemanticIndexProgress(snapshot: StatusSnapshot): SemanticIndexProg
   }
 }
 
-function semanticIndexProgressParts(progress: SemanticIndexProgress): string[] {
-  const parts = [`语义索引构建中${progress.stage === undefined ? "" : ` (${progress.stage})`}`];
+interface SemanticProgressCounts {
+  readonly unit: "files" | "chunks";
+  readonly done: number;
+  readonly total: number;
+}
+
+function semanticProgressCounts(
+  progress: SemanticIndexProgress,
+): SemanticProgressCounts | undefined {
+  if (progress.files_embedded !== undefined && progress.files !== undefined && progress.files > 0) {
+    return { unit: "files", done: progress.files_embedded, total: progress.files };
+  }
   const chunksDone = progress.chunks_embedded ?? progress.embedded_chunks;
   const chunksTotal = progress.chunks ?? progress.total_chunks;
   if (chunksDone !== undefined && chunksTotal !== undefined && chunksTotal > 0) {
-    const percent = Math.min(100, Math.round((chunksDone / chunksTotal) * 100));
-    parts.push(`${chunksDone}/${chunksTotal} chunks (${percent}%)`);
-  } else if (
-    progress.files_embedded !== undefined &&
-    progress.files !== undefined &&
-    progress.files > 0
-  ) {
-    const percent = Math.min(100, Math.round((progress.files_embedded / progress.files) * 100));
-    parts.push(`${progress.files_embedded}/${progress.files} files (${percent}%)`);
+    return { unit: "chunks", done: chunksDone, total: chunksTotal };
+  }
+  return undefined;
+}
+
+function semanticIndexProgressParts(progress: SemanticIndexProgress): string[] {
+  const parts = [`语义索引构建中${progress.stage === undefined ? "" : ` (${progress.stage})`}`];
+  const counts = semanticProgressCounts(progress);
+  if (counts !== undefined) {
+    const percent = Math.min(100, Math.round((counts.done / counts.total) * 100));
+    parts.push(`${counts.done}/${counts.total} ${counts.unit} (${percent}%)`);
   }
   if (
     progress.current_batch !== undefined &&
@@ -548,7 +562,8 @@ const ETA_MAX_SAMPLES = 30;
 
 interface EtaSample {
   readonly at: number;
-  readonly embedded: number;
+  readonly done: number;
+  readonly unit: SemanticProgressCounts["unit"];
   readonly stage: string | undefined;
 }
 
@@ -566,10 +581,10 @@ function formatEta(ms: number): string {
 /**
  * 带剩余时间估计的进度格式化器。基于快照序列做滑动窗口速率外推
  * （embedding 批次速率受远端 API 波动影响并非线性，窗口越近越准）。
- * total_chunks / total_batches 变化只影响分母，批次处理速率不变，
- * 直接用新 total 重算 ETA，不清空样本；仅 stage 变化（换工作内容）或
- * embedded 回退（watcher 重建）时重置。工厂 + 闭包持有状态：每次
- * 工具调用 / CLI 运行创建独立实例。
+ * 总数变化只影响分母，批次处理速率不变，直接用新 total 重算 ETA，
+ * 不清空样本；仅 stage 变化（换工作内容）、计数单位变化或 done 回退
+ * （watcher 重建）时重置。工厂 + 闭包持有状态：每次工具调用 / CLI
+ * 运行创建独立实例。
  */
 export function createSemanticIndexProgressFormatter(options?: {
   now?: () => number;
@@ -584,19 +599,22 @@ export function createSemanticIndexProgressFormatter(options?: {
     }
     const parts = semanticIndexProgressParts(progress);
 
-    const embedded = progress.chunks_embedded ?? progress.embedded_chunks;
-    const total = progress.chunks ?? progress.total_chunks;
+    const counts = semanticProgressCounts(progress);
     const { stage } = progress;
     const last = samples.at(-1);
     if (last !== undefined && last.stage !== stage) {
       samples = [];
     }
-    if (embedded !== undefined && total !== undefined && total > 0) {
-      if (last !== undefined && embedded < last.embedded) {
+    if (counts !== undefined) {
+      const previous = samples.at(-1);
+      if (
+        previous !== undefined &&
+        (previous.unit !== counts.unit || counts.done < previous.done)
+      ) {
         samples = [];
       }
       const at = now();
-      samples.push({ at, embedded, stage });
+      samples.push({ at, done: counts.done, unit: counts.unit, stage });
       samples = samples.filter((sample) => at - sample.at <= ETA_WINDOW_MS);
       if (samples.length > ETA_MAX_SAMPLES) {
         samples = samples.slice(-ETA_MAX_SAMPLES);
@@ -608,12 +626,12 @@ export function createSemanticIndexProgressFormatter(options?: {
     if (
       first !== undefined &&
       current !== undefined &&
-      total !== undefined &&
+      counts !== undefined &&
       first !== current &&
       current.at - first.at >= ETA_MIN_WINDOW_MS
     ) {
-      const rate = (current.embedded - first.embedded) / (current.at - first.at);
-      const remaining = total - current.embedded;
+      const rate = (current.done - first.done) / (current.at - first.at);
+      const remaining = counts.total - current.done;
       if (rate > 0 && remaining > 0) {
         parts.push(`剩余约 ${formatEta(remaining / rate)}`);
       }
