@@ -258,7 +258,7 @@ describe("formatSemanticIndexProgress", () => {
     ).toBeUndefined();
   });
 
-  it("formats data-layer chunk progress", () => {
+  it("formats data-layer chunk progress when files are absent", () => {
     expect(
       formatSemanticIndexProgress(
         building({ stage: "filling", chunks: 4215, chunks_embedded: 1000 }),
@@ -266,9 +266,23 @@ describe("formatSemanticIndexProgress", () => {
     ).toBe("语义索引构建中 (filling) · 1000/4215 chunks (24%)");
   });
 
-  it("falls back to data-layer file progress", () => {
+  it("formats data-layer file progress", () => {
     expect(
       formatSemanticIndexProgress(building({ stage: "filling", files: 357, files_embedded: 120 })),
+    ).toBe("语义索引构建中 (filling) · 120/357 files (34%)");
+  });
+
+  it("prefers file progress when chunks only count files cut so far", () => {
+    expect(
+      formatSemanticIndexProgress(
+        building({
+          stage: "filling",
+          files: 357,
+          files_embedded: 120,
+          chunks: 74022,
+          chunks_embedded: 74022,
+        }),
+      ),
     ).toBe("语义索引构建中 (filling) · 120/357 files (34%)");
   });
 
@@ -411,7 +425,7 @@ describe("createSemanticIndexProgressFormatter", () => {
     );
   });
 
-  it("extrapolates eta from data-layer chunk counts", () => {
+  it("extrapolates eta from data-layer chunk counts when files are absent", () => {
     const { advance, format } = createFormatter();
     expect(format(building({ stage: "filling", chunks: 1000, chunks_embedded: 0 }))).toBe(
       "语义索引构建中 (filling) · 0/1000 chunks (0%)",
@@ -420,6 +434,33 @@ describe("createSemanticIndexProgressFormatter", () => {
     expect(format(building({ stage: "filling", chunks: 1000, chunks_embedded: 100 }))).toBe(
       "语义索引构建中 (filling) · 100/1000 chunks (10%) · 剩余约 1m30s",
     );
+  });
+
+  it("extrapolates eta from data-layer file counts over chunks", () => {
+    const { advance, format } = createFormatter();
+    expect(
+      format(
+        building({
+          stage: "filling",
+          files: 100,
+          files_embedded: 0,
+          chunks: 0,
+          chunks_embedded: 0,
+        }),
+      ),
+    ).toBe("语义索引构建中 (filling) · 0/100 files (0%)");
+    advance(10_000);
+    expect(
+      format(
+        building({
+          stage: "filling",
+          files: 100,
+          files_embedded: 10,
+          chunks: 1000,
+          chunks_embedded: 1000,
+        }),
+      ),
+    ).toBe("语义索引构建中 (filling) · 10/100 files (10%) · 剩余约 1m30s");
   });
 
   it("hides eta until the sample window is long enough", () => {
