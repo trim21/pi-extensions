@@ -70,6 +70,7 @@
   "pi": {
     "extensions": [
       "src/index.ts",
+      "src/paseo-approval.ts",
       "src/request-headers.ts",
       "src/session-name.ts",
       "src/system-prompt/index.ts"
