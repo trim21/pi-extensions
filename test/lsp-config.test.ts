@@ -1227,6 +1227,37 @@ describe("lsp service watcher", () => {
     }
   });
 
+  it("watcher 失败提示走 session notify，不捕获请求级 notify", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lsp-config-"));
+    const file = join(dir, "x.py");
+    await writeFile(file, "x = 1\n");
+    const fakes = installFakeWatcher();
+    const sessionNotify = vi.fn();
+    const staleRequestNotify = vi.fn(() => {
+      throw new Error("This extension ctx is stale after session replacement or reload.");
+    });
+    const spy = spyAdapter("a", dir);
+    const service = createLspService([spy.adapter], join(dir, "no-global.json"), {
+      notify: sessionNotify,
+    });
+    try {
+      await service.touchFile(file, dir, undefined, { notify: staleRequestNotify });
+      await vi.waitFor(() => expect(fakes.length).toBe(1));
+
+      expect(() =>
+        fakes[0].fail(`workspace watcher failed for ${dir}: Error: EACCES`),
+      ).not.toThrow();
+      await vi.waitFor(() => expect(fakes[0].stop).toHaveBeenCalledOnce());
+      expect(sessionNotify.mock.calls.some(([message]) => String(message).includes("EACCES"))).toBe(
+        true,
+      );
+      expect(staleRequestNotify).not.toHaveBeenCalled();
+    } finally {
+      await service.shutdownAll();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("监听器非资源耗尽失败时关闭，并在下次 reconcile 重建", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lsp-config-"));
     const file = join(dir, "x.py");

@@ -703,9 +703,10 @@ export function createLspService(
   async function startWatcher(
     root: string,
     watch: EffectiveWatchConfig,
-    notify?: ExtensionUIContext["notify"],
   ): Promise<WorkspaceWatcher | undefined> {
-    const report = notify ?? sessionNotify;
+    // watcher 生命周期长于触发它的请求/会话；回调只用 sessionNotify（由 manager 包了
+    // stale ctx 保护），不能捕获请求级的 notify（它闭包住单次工具调用的 ctx）。
+    const report = sessionNotify;
     // 用对象承载跨 await 的状态，避免 TS 把回调里修改的 let 收窄成字面量 false。
     const watcherStatus = { startFailed: false };
     const onError = (message: string): void => {
@@ -785,10 +786,7 @@ export function createLspService(
    * 让监听范围与当前活跃 client 集合一致：只对差集 stop / start，
    * 已有目录的监听器保持不动（避免新增 client 时打断其他目录的事件流）。
    */
-  async function reconcileWatchers(
-    cwd: string,
-    notify?: ExtensionUIContext["notify"],
-  ): Promise<void> {
+  async function reconcileWatchers(cwd: string): Promise<void> {
     if (state.closing || state.disabled) {
       return;
     }
@@ -820,7 +818,7 @@ export function createLspService(
       if (watchers.has(root)) {
         continue;
       }
-      const watcher = await startWatcher(root, config.watch, notify);
+      const watcher = await startWatcher(root, config.watch);
       if (watcher) {
         watchers.set(root, watcher);
       }
@@ -994,7 +992,7 @@ export function createLspService(
         state.brokenFailAt.delete(key);
         state.brokenNotifiedAt.delete(key);
         updateStatusText();
-        void reconcileWatchers(cwd, notify);
+        void reconcileWatchers(cwd);
         return client;
       } catch (error) {
         reportStartupFailure(
