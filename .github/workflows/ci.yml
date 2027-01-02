@@ -128,7 +128,7 @@ jobs:
           RUN_NETSTACK_INTEGRATION: "1"
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           files: coverage/lcov.info
           fail_ci_if_error: true
