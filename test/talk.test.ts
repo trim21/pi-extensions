@@ -30,6 +30,7 @@ import {
   type Letter,
   listInbox,
   newMessageId,
+  outgoingAskIds,
   previewBody,
   readAudit,
   readOutgoingAsk,
@@ -904,19 +905,29 @@ describe("TalkCore", () => {
     await coreB.groupJoin(groupIdFrom(await coreA.groupJoin()));
 
     const askPromise = coreA.ask("agent-bbbbbbbbbbbb", "question?", 5000);
-    // Wait until the ask letter lands in B's inbox, then let B process it.
+    // Drive B's inbox until the ask letter is delivered. B's own pollers may
+    // consume it first, so wait on the delivery rather than on the inbox file.
     await vi.waitFor(async () => {
-      expect(await listInbox(storage, "bbbbbbbbbbbb")).toHaveLength(1);
+      await coreB.checkInbox();
+      expect(deliveredB.find((l) => l.kind === "ask")).toBeDefined();
     });
-    await coreB.checkInbox();
-    expect(deliveredB.find((l) => l.kind === "ask")).toBeDefined();
+    // Let ask() finish its receipt wait and register its reply waiter before B
+    // answers; otherwise A's pollers can consume the reply before the waiter
+    // exists and the ask only settles at its 5s timeout.
+    await vi.waitFor(async () => {
+      expect(await outgoingAskIds(storage, "aaaaaaaaaaaa")).toHaveLength(1);
+    });
 
     // B answers with a plain message (ask = send + wait; any peer message is
     // the response — the ask must not keep waiting until timeout).
-    const sendResult = await coreB.send("agent-aaaaaaaaaaaa", "the answer");
+    const sendPromise = coreB.send("agent-aaaaaaaaaaaa", "the answer");
+    await vi.waitFor(async () => {
+      await coreA.checkInbox();
+      expect(deliveredA.find((l) => l.kind === "message")?.body).toBe("the answer");
+    });
+    const sendResult = await sendPromise;
     expect(sendResult).toContain("delivered");
 
-    await coreA.checkInbox();
     const askResult = await askPromise;
     expect(askResult).toContain("peer sent a message in response");
     // the message itself is still handed to A's model
